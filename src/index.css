@@ -1,0 +1,411 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Light mode — clean slate */
+    --background: 220 20% 97%;
+    --foreground: 222 47% 11%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+
+    --primary: 221 83% 53%;
+    --primary-foreground: 210 40% 98%;
+
+    --secondary: 215 28% 93%;
+    --secondary-foreground: 222 47% 11%;
+
+    --muted: 215 25% 93%;
+    --muted-foreground: 215 20% 43%;
+
+    --accent: 215 25% 93%;
+    --accent-foreground: 222 47% 11%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 216 20% 88%;
+    --input: 216 20% 88%;
+    --ring: 221 83% 53%;
+
+    /* Status colours: solid fills carry white text at >= 4.5:1 (WCAG AA) in both themes. */
+    --success: 163 94% 24%;
+    --success-foreground: 0 0% 100%;
+    --warning: 26 90% 37%;
+    --warning-foreground: 0 0% 100%;
+    --info: 201 96% 32%;
+    --info-foreground: 0 0% 100%;
+
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    --background: 222 28% 8%;
+    --foreground: 210 40% 96%;
+
+    --card: 222 24% 11%;
+    --card-foreground: 210 40% 96%;
+
+    --popover: 222 24% 11%;
+    --popover-foreground: 210 40% 96%;
+
+    --primary: 217 91% 60%;
+    --primary-foreground: 222 47% 11%;
+
+    --secondary: 217 33% 17%;
+    --secondary-foreground: 210 40% 98%;
+
+    --muted: 217 28% 16%;
+    --muted-foreground: 215 20% 58%;
+
+    --accent: 217 28% 16%;
+    --accent-foreground: 210 40% 98%;
+
+    --destructive: 0 63% 31%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 217 24% 20%;
+    --input: 217 24% 20%;
+    --ring: 224 76% 48%;
+
+    /* Status colours: solid fills carry white text at >= 4.5:1 (WCAG AA) in both themes. */
+    --success: 163 94% 24%;
+    --success-foreground: 0 0% 100%;
+    --warning: 26 90% 37%;
+    --warning-foreground: 0 0% 100%;
+    --info: 201 96% 32%;
+    --info-foreground: 0 0% 100%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'Inter', sans-serif;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}
+
+/* ─── Animations ─────────────────────────────────────────────────────────── */
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: scale(0.98) translateY(4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideInLeft {
+  from { opacity: 0; transform: translateX(-12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 0 0 hsl(var(--primary) / 0.3); }
+  50% { box-shadow: 0 0 0 6px hsl(var(--primary) / 0); }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-slide-up {
+  animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-slide-in-left {
+  animation: slideInLeft 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.animate-slide-in-right {
+  animation: slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ─── Toast Notification Animations ─────────────────────────────────────── */
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateX(calc(100% + 1.25rem));
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes toastOut {
+  from {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    max-height: 8rem;
+    margin-bottom: 0;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(calc(100% + 1.25rem)) scale(0.95);
+    max-height: 0;
+    margin-bottom: -0.625rem;
+  }
+}
+
+.animate-toast-in {
+  animation: toastIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-toast-out {
+  animation: toastOut 0.32s cubic-bezier(0.4, 0, 1, 1) forwards;
+  overflow: hidden;
+}
+
+/* ─── Scrollbar Styling ──────────────────────────────────────────────────── */
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.5);
+}
+
+.form-print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .form-print-sheet,
+  .form-print-sheet * {
+    visibility: visible !important;
+  }
+
+  .form-print-sheet {
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    color: #111;
+    background: #fff;
+    font: 10pt Georgia, serif;
+  }
+
+  .form-print-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 2px solid #111;
+    padding-bottom: 10px;
+    margin-bottom: 16px;
+  }
+
+  .form-print-header p {
+    margin: 0 0 4px;
+    font: 700 9pt Arial, sans-serif;
+    letter-spacing: 0;
+  }
+
+  .form-print-header h1 {
+    margin: 0;
+    font: 700 18pt Georgia, serif;
+  }
+
+  .form-print-number {
+    display: grid;
+    gap: 4px;
+    min-width: 130px;
+    border: 1px solid #111;
+    padding: 8px;
+  }
+
+  .form-print-metadata {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 16px;
+    border: 1px solid #777;
+    padding: 8px;
+  }
+
+  .form-print-metadata > div {
+    display: grid;
+    gap: 3px;
+  }
+
+  .form-print-metadata span {
+    color: #333;
+    font: 700 8pt Arial, sans-serif;
+  }
+
+  .form-print-section {
+    break-inside: avoid;
+    margin-bottom: 16px;
+  }
+
+  .form-print-section h2,
+  .form-print-repeater h3,
+  .form-print-approvals h2 {
+    margin: 0 0 8px;
+    padding: 5px 7px;
+    background: #eee;
+    border: 1px solid #777;
+    font: 700 11pt Arial, sans-serif;
+  }
+
+  .form-print-description {
+    margin: 0 0 8px;
+    color: #333;
+  }
+
+  .form-print-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .form-print-field {
+    display: grid;
+    gap: 4px;
+    min-height: 38px;
+    border-bottom: 1px solid #999;
+    padding: 4px;
+  }
+
+  .form-print-field span {
+    color: #333;
+    font: 700 8pt Arial, sans-serif;
+  }
+
+  .form-print-heading {
+    grid-column: 1 / -1;
+    margin-top: 6px;
+    padding: 4px 0 2px;
+    border-bottom: 1.5px solid #555;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .form-print-heading strong {
+    font: 700 9.5pt Arial, sans-serif;
+    text-transform: uppercase;
+    color: #111;
+  }
+
+  .form-print-heading span {
+    font: 400 8pt Arial, sans-serif;
+    color: #444;
+  }
+
+  .form-print-repeater {
+    grid-column: 1 / -1;
+    margin: 6px 0;
+  }
+
+  .form-print-repeater table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .form-print-repeater th,
+  .form-print-repeater td {
+    border: 1px solid #777;
+    padding: 5px;
+    text-align: left;
+  }
+
+  .form-print-repeater th {
+    background: #f3f3f3;
+    font: 700 8pt Arial, sans-serif;
+  }
+
+  .form-print-notice {
+    grid-column: 1 / -1;
+    border: 1px solid #777;
+    padding: 8px;
+  }
+
+  .form-print-approvals {
+    break-inside: avoid;
+    margin-top: 16px;
+  }
+
+  .form-print-approval-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .form-print-approval-grid > div {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 6px 8px;
+    border: 1px solid #777;
+    padding: 10px;
+  }
+
+  .form-print-approval-grid h3 {
+    grid-column: 1 / -1;
+    margin: 0 0 4px;
+    font: 700 10pt Arial, sans-serif;
+  }
+
+  .form-print-approval-grid span {
+    color: #333;
+    font: 700 8pt Arial, sans-serif;
+  }
+
+  .form-print-approval-grid strong {
+    min-height: 18px;
+    border-bottom: 1px solid #999;
+    font: 10pt Georgia, serif;
+  }
+
+  .form-print-footer {
+    margin-top: 18px;
+    border-top: 1px solid #999;
+    padding-top: 6px;
+    color: #444;
+    font: 8pt Arial, sans-serif;
+  }
+}
