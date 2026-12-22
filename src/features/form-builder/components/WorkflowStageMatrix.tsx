@@ -498,11 +498,11 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
     const confirmRemoval = () => {
       if (pendingRemoval?.kind === 'stage' && pendingStage) {
         removeStage(pendingRemoval.index);
-        onNotify?.(`Stage "${pendingStage.label}" removed. Press Undo (Ctrl+Z) to restore it.`);
+        onNotify?.(`Stage "${pendingStage.label}" removed.`);
       } else if (pendingRemoval?.kind === 'transition' && pendingTransition) {
         removeTransition(pendingRemoval.index);
         onNotify?.(
-          `Transition "${stageLabel(pendingTransition.from)} → ${stageLabel(pendingTransition.to)}" removed. Press Undo (Ctrl+Z) to restore it.`,
+          `Transition "${stageLabel(pendingTransition.from)} → ${stageLabel(pendingTransition.to)}" removed.`,
         );
       }
       setPendingRemoval(null);
@@ -604,7 +604,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                       ))}
                     </Select>
                     {lov && statusOptions.length === 0 ? (
-                      <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                      <p className="mt-1 text-[11px] text-warning">
                         Selected reference list has no active items. Add active items in Reference
                         Data.
                       </p>
@@ -624,7 +624,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                       <li
                         key={index}
                         id={`stage-card-${stage.id}`}
-                        className="rounded-lg border border-border bg-card transition"
+                        className="rounded-lg border border-border bg-card transition-colors"
                       >
                         <div className="flex items-center gap-2.5 border-b border-border/60 px-3 py-2">
                           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
@@ -804,7 +804,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                                 {keyEditor.error ? (
                                   <p className="text-[11px] text-destructive">{keyEditor.error}</p>
                                 ) : (
-                                  <p className="flex items-start gap-1 text-[11px] text-amber-700 dark:text-amber-400">
+                                  <p className="flex items-start gap-1 text-[11px] text-warning">
                                     <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
                                     Changing this affects reports, audit wording and links for new
                                     submissions. Existing submissions keep their old key.
@@ -1109,7 +1109,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                         </div>
 
                         <div className="space-y-2 rounded-md bg-muted/40 p-2.5">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          <p className="text-xs font-medium text-muted-foreground">
                             Options
                           </p>
                           <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
@@ -1211,7 +1211,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                 placeholder="e.g. Finance Review"
                 aria-invalid={Boolean(stageDraft.errors.label)}
                 className={cn(
-                  stageDraft.errors.label && 'border-red-500 focus-visible:ring-red-500',
+                  stageDraft.errors.label && 'border-destructive focus-visible:ring-destructive',
                 )}
                 onChange={(event) => {
                   const nextLabel = event.target.value;
@@ -1223,7 +1223,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                 }}
               />
               {stageDraft.errors.label && (
-                <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                <p className="mt-1 text-xs text-destructive">
                   {stageDraft.errors.label}
                 </p>
               )}
@@ -1319,7 +1319,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                       className={cn(
                         'h-9 text-xs',
                         stageDraft.errors.assignedUserId &&
-                          'border-red-500 focus-visible:ring-red-500',
+                          'border-destructive focus-visible:ring-destructive',
                       )}
                     >
                       <option value="">Select a person…</option>
@@ -1330,7 +1330,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                       ))}
                     </Select>
                     {stageDraft.errors.assignedUserId && (
-                      <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                      <p className="mt-1 text-xs text-destructive">
                         {stageDraft.errors.assignedUserId}
                       </p>
                     )}
@@ -1369,7 +1369,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                     placeholder="e.g. finance_review"
                     className={cn(
                       'h-8 font-mono text-xs',
-                      stageDraft.errors.key && 'border-red-500 focus-visible:ring-red-500',
+                      stageDraft.errors.key && 'border-destructive focus-visible:ring-destructive',
                     )}
                     onChange={(event) => {
                       const nextKey = event.target.value;
@@ -1381,7 +1381,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                     }}
                   />
                   {stageDraft.errors.key && (
-                    <p className="text-xs text-red-600 dark:text-red-400">
+                    <p className="text-xs text-destructive">
                       {stageDraft.errors.key}
                     </p>
                   )}
@@ -1462,7 +1462,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                     aria-invalid={Boolean(transitionDraft.errors.stages)}
                     value={transitionDraft.from}
                     className={cn(
-                      transitionDraft.errors.stages && 'border-red-500 focus-visible:ring-red-500',
+                      transitionDraft.errors.stages && 'border-destructive focus-visible:ring-destructive',
                     )}
                     onChange={(event) => {
                       const nextFrom = event.target.value;
@@ -1502,7 +1502,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                     aria-invalid={Boolean(transitionDraft.errors.stages)}
                     value={transitionDraft.to}
                     className={cn(
-                      transitionDraft.errors.stages && 'border-red-500 focus-visible:ring-red-500',
+                      transitionDraft.errors.stages && 'border-destructive focus-visible:ring-destructive',
                     )}
                     onChange={(event) => {
                       const nextTo = event.target.value;
@@ -1531,7 +1531,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                 </div>
               </div>
               {transitionDraft.errors.stages && (
-                <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                <p className="mt-1 text-xs text-destructive">
                   {transitionDraft.errors.stages}
                 </p>
               )}
@@ -1557,7 +1557,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                 invalid={Boolean(transitionDraft.errors.roles)}
               />
               {transitionDraft.errors.roles ? (
-                <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                <p className="mt-1 text-xs text-destructive">
                   {transitionDraft.errors.roles}
                 </p>
               ) : (
@@ -1589,7 +1589,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
             </div>
 
             <div className="space-y-2 rounded-md bg-muted/40 p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <p className="text-xs font-medium text-muted-foreground">
                 Options
               </p>
               <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
@@ -1646,7 +1646,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                     })}
                   </div>
                   {transitionDraft.errors.notifyTargets && (
-                    <p className="text-xs text-red-600 dark:text-red-400">
+                    <p className="text-xs text-destructive">
                       {transitionDraft.errors.notifyTargets}
                     </p>
                   )}
@@ -1682,7 +1682,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                   Ask for a reason / justification
                 </label>
                 {transitionDraft.errors.reasonRequired && (
-                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                  <p className="mt-1 text-xs text-destructive">
                     {transitionDraft.errors.reasonRequired}
                   </p>
                 )}

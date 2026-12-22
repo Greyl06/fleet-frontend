@@ -29,7 +29,11 @@ vi.mock('@/components/ui/toast', () => ({
   useToast: () => ({ success: mocks.toastSuccess, error: mocks.toastError }),
 }));
 
-import { OperationsDataProvider, useOperationsData } from '../src/features/operations';
+import {
+  OperationsDataProvider,
+  useOperationsData,
+  type WriteResult,
+} from '../src/features/operations';
 
 const dueVehicle: VehicleItem = {
   id: 'v1',
@@ -117,11 +121,14 @@ describe('OperationsDataProvider', () => {
       preventativeAction: '',
     };
 
-    let saved: boolean | undefined;
+    let saved: WriteResult | undefined;
     await act(async () => {
       saved = await result.current.submitIncident(report);
     });
-    expect(saved).toBe(false);
+    expect(saved).toEqual({
+      ok: false,
+      message: 'Work order WO-1 was created, but the report was not saved: Damages are required.',
+    });
     expect(result.current.workOrders.map((w) => w.id)).toEqual(['wo1']);
     expect(result.current.incidentModalOpen).toBe(true);
 
@@ -131,7 +138,7 @@ describe('OperationsDataProvider', () => {
     await act(async () => {
       saved = await result.current.submitIncident({ ...report, damagesDescription: 'Brakes' });
     });
-    expect(saved).toBe(true);
+    expect(saved).toEqual({ ok: true });
     const repairCalls = mocks.apiFetch.mock.calls.filter(
       ([path]) => path === '/api/maintenance/repair',
     );

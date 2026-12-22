@@ -83,7 +83,7 @@ function PresetThumbnail({ mode }: { mode: FormLayoutMode }) {
       <div className="space-y-1">
         <div className="rounded border border-border/70 px-1.5 py-1 flex justify-between">
           <span className={`h-1.5 w-1/2 ${bar}`} />
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/70" />
+          <span className="h-1.5 w-1.5 rounded-full bg-success/70" />
         </div>
         <div className="rounded border border-primary/50 px-1.5 py-1 space-y-1">
           <span className={`block h-1.5 w-1/2 ${bar}`} />
@@ -231,7 +231,7 @@ export function FormDesignPanel({
                   role="radio"
                   aria-checked={selected}
                   onClick={() => selectPreset(preset)}
-                  className={`relative rounded-xl border p-3 text-left transition ${
+                  className={`relative rounded-xl border p-3 text-left transition-colors ${
                     selected
                       ? 'border-primary bg-primary/5 ring-1 ring-primary'
                       : 'border-border/70 hover:border-border hover:bg-muted/30'
@@ -307,7 +307,7 @@ export function FormDesignPanel({
                     <p className="truncate text-xs font-semibold text-foreground">
                       {section.title}
                     </p>
-                    <p className="text-[10px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {section.fields.length} field{section.fields.length === 1 ? '' : 's'}
                     </p>
                   </div>
@@ -419,7 +419,7 @@ function RepeaterDisplayRow({
     <li className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-2.5">
       <div className="min-w-0">
         <p className="truncate text-xs font-semibold text-foreground">{field.label}</p>
-        <p className="text-[10px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {sectionTitle} · {field.rowFields?.length ?? 0} columns
         </p>
       </div>
@@ -435,7 +435,7 @@ function RepeaterDisplayRow({
             role="radio"
             aria-checked={display === value}
             onClick={() => onChange(value)}
-            className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+            className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
               display === value
                 ? 'bg-background text-foreground shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'

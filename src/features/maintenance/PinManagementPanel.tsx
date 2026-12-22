@@ -738,7 +738,6 @@ export function PinManagementPanel({
     setFormsFilter('ALL');
     setBudgetTypeFilter('ALL');
   };
-  const pinFiltersActive = search.trim() !== '' || statusFilter !== 'all';
   const clearPinFilters = () => {
     setSearch('');
     setStatusFilter('all');
@@ -968,7 +967,7 @@ export function PinManagementPanel({
                 </>
               }
             >
-              <Amount value={selectedPin.totalBudget} peso className="font-extrabold" />
+              <Amount value={selectedPin.totalBudget} peso className="font-semibold" />
             </SummaryTile>
 
             <SummaryTile
@@ -984,7 +983,7 @@ export function PinManagementPanel({
               <Amount
                 value={selectedPin.remainingBudget ?? selectedPin.totalBudget}
                 peso
-                className="font-extrabold"
+                className="font-semibold"
               />
             </SummaryTile>
           </div>
@@ -1261,7 +1260,7 @@ export function PinManagementPanel({
                     <td colSpan={7} className="px-3 py-2.5 text-right text-foreground">
                       Total PIN budget:
                     </td>
-                    <td className="px-3 py-2.5 text-right text-sm font-extrabold text-primary whitespace-nowrap">
+                    <td className="px-3 py-2.5 text-right text-sm font-semibold text-primary whitespace-nowrap">
                       <Amount value={selectedPin.totalBudget} peso />
                     </td>
                     <td colSpan={8} />
@@ -2266,7 +2265,7 @@ function PinCreateEditDialog({
                   <p className="text-xs font-medium text-muted-foreground">
                     {pinForm.items.length} budget item{pinForm.items.length === 1 ? '' : 's'}
                   </p>
-                  <p className="text-base font-extrabold font-mono tabular-nums text-foreground">
+                  <p className="text-base font-semibold font-mono tabular-nums text-foreground">
                     ₱{formatCurrency(draftTotalBudget)}
                   </p>
                 </div>
@@ -2359,7 +2358,7 @@ function PinCreateEditDialog({
                             </div>
 
                             <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                              <span className="text-base font-extrabold font-mono tabular-nums text-primary">
+                              <span className="text-base font-semibold font-mono tabular-nums text-primary">
                                 ₱{formatCurrency(rowTotal)}
                               </span>
                               <div className="flex items-center gap-1.5">

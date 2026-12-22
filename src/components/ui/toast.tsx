@@ -15,20 +15,32 @@ import { prefersReducedMotion } from '@/lib/motion';
 
 export type ToastType = 'success' | 'error' | 'warning';
 
+export interface ToastAction {
+  /** Short verb, e.g. "Undo". */
+  label: string;
+  onClick: () => void;
+}
+
+export interface ToastOptions {
+  /** One inline button. Toasts with an action stay up longer so it can be reached. */
+  action?: ToastAction;
+}
+
 export interface Toast {
   id: string;
   type: ToastType;
   message: string;
+  action?: ToastAction;
   /** If true the toast is playing its exit. */
   dismissing?: boolean;
 }
 
 /** Only stable functions: showing a toast never re-renders the components that use this. */
 interface ToastContextValue {
-  showToast: (message: string, type?: ToastType) => void;
-  success: (message: string) => void;
-  error: (message: string) => void;
-  warning: (message: string) => void;
+  showToast: (message: string, type?: ToastType, options?: ToastOptions) => void;
+  success: (message: string, options?: ToastOptions) => void;
+  error: (message: string, options?: ToastOptions) => void;
+  warning: (message: string, options?: ToastOptions) => void;
   dismiss: (id: string) => void;
 }
 
@@ -42,6 +54,9 @@ const AUTO_DISMISS: Record<ToastType, number> = {
   warning: 6000,
   error: 0, // manual dismiss only
 };
+
+// Minimum time an action toast stays up, so keyboard and slower users can reach the button.
+const ACTION_MIN_DURATION = 8000;
 
 // Matches the 200ms exit transition in index.css (.toast[data-dismissing]).
 const EXIT_DURATION = 200;
@@ -112,18 +127,28 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 
   const showToast = useCallback(
-    (message: string, type: ToastType = 'success') => {
+    (message: string, type: ToastType = 'success', options?: ToastOptions) => {
       const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev, { id, type, message }]);
-      const delay = AUTO_DISMISS[type];
+      setToasts((prev) => [...prev, { id, type, message, action: options?.action }]);
+      const base = AUTO_DISMISS[type];
+      const delay = base > 0 && options?.action ? Math.max(base, ACTION_MIN_DURATION) : base;
       if (delay > 0) startTimer(id, delay);
     },
     [startTimer],
   );
 
-  const success = useCallback((msg: string) => showToast(msg, 'success'), [showToast]);
-  const error = useCallback((msg: string) => showToast(msg, 'error'), [showToast]);
-  const warning = useCallback((msg: string) => showToast(msg, 'warning'), [showToast]);
+  const success = useCallback(
+    (msg: string, options?: ToastOptions) => showToast(msg, 'success', options),
+    [showToast],
+  );
+  const error = useCallback(
+    (msg: string, options?: ToastOptions) => showToast(msg, 'error', options),
+    [showToast],
+  );
+  const warning = useCallback(
+    (msg: string, options?: ToastOptions) => showToast(msg, 'warning', options),
+    [showToast],
+  );
   const dismiss = useCallback((id: string) => beginDismiss(id), [beginDismiss]);
 
   // Cleanup all timers on unmount
@@ -249,6 +274,18 @@ function ToastItem({
           <p className="flex-1 text-sm leading-snug text-foreground font-medium pr-1">
             {toast.message}
           </p>
+          {toast.action && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.action?.onClick();
+                onDismiss(toast.id);
+              }}
+              className="-my-1 inline-flex h-7 shrink-0 items-center rounded-lg px-2.5 text-sm font-semibold text-primary transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {toast.action.label}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onDismiss(toast.id)}

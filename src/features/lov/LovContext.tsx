@@ -1140,6 +1140,10 @@ interface LovContextValue {
   lists: LovList[];
   syncError: string | null;
   apiAvailable: boolean;
+  /** True while the first server snapshot is loading; until then the lists hold seed data. */
+  isLoading: boolean;
+  /** Loads the server snapshot again, e.g. after a failed sync. */
+  retrySync: () => void;
   getList: (code: string) => LovList | undefined;
   getAttributes: (listCode: string) => LovAttribute[];
   getItems: (listCode: string) => LovItem[];
@@ -1173,14 +1177,19 @@ export function LovProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<LovItem[]>(SEED_ITEMS);
   const [apiAvailable, setApiAvailable] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [syncAttempt, setSyncAttempt] = useState(0);
+  const retrySync = useCallback(() => setSyncAttempt((attempt) => attempt + 1), []);
 
   useEffect(() => {
     if (!currentUser) {
       setApiAvailable(false);
       setSyncError(null);
+      setIsLoading(false);
       return;
     }
     let cancelled = false;
+    setIsLoading(true);
     const load = async () => {
       try {
         const collections = await loadLovCollections();
@@ -1210,13 +1219,15 @@ export function LovProvider({ children }: { children: React.ReactNode }) {
               : 'Reference data API unavailable; using local seed data.',
           );
         }
+      } finally {
+        if (!cancelled) setIsLoading(false);
       }
     };
     void load();
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, syncAttempt]);
 
   const getList = useCallback((code: string) => lists.find((l) => l.code === code), [lists]);
 
@@ -1429,6 +1440,8 @@ export function LovProvider({ children }: { children: React.ReactNode }) {
         lists,
         syncError,
         apiAvailable,
+        isLoading,
+        retrySync,
         getList,
         getAttributes,
         getItems,

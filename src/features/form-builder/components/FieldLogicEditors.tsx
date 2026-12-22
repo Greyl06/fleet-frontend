@@ -55,7 +55,7 @@ export function FieldOptionsEditor({
         placeholder="Option 1&#10;Option 2&#10;Option 3"
         aria-describedby="field-options-help"
       />
-      <p id="field-options-help" className="mt-1 text-[10px] text-muted-foreground">
+      <p id="field-options-help" className="mt-1 text-xs text-muted-foreground">
         Enter one option per line. Use value:Label for a separate saved value and display label.
       </p>
     </div>
@@ -115,14 +115,14 @@ export function ConditionalRulesEditor({
         </Button>
       </div>
       {!source && (
-        <p id={`${id}-source-help`} className="text-[10px] text-muted-foreground">
+        <p id={`${id}-source-help`} className="text-xs text-muted-foreground">
           {section
             ? 'Add an input field in another section to use as the condition.'
             : 'Add another input field first. A rule uses another field as its condition.'}
         </p>
       )}
       {rules.length > 0 && !conditionsOnly && visibilityEffects && (
-        <p className="text-[10px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           A "Visible when matched" rule hides the target until a condition matches. Rules with only
           "Hide when matched" effects leave it visible otherwise.
         </p>
@@ -157,7 +157,7 @@ export function ConditionalRulesEditor({
               <div>
                 <label
                   htmlFor={`${ruleId}-field`}
-                  className="mb-1 block text-[10px] font-semibold text-muted-foreground"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground"
                 >
                   When Field
                 </label>
@@ -188,7 +188,7 @@ export function ConditionalRulesEditor({
                   ))}
                 </Select>
                 {sourceField && (
-                  <p className="mt-1 text-[10px] text-muted-foreground">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     Saved field key: <code>{sourceField.key}</code>
                   </p>
                 )}
@@ -196,7 +196,7 @@ export function ConditionalRulesEditor({
               <div>
                 <label
                   htmlFor={`${ruleId}-operator`}
-                  className="mb-1 block text-[10px] font-semibold text-muted-foreground"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground"
                 >
                   Condition
                 </label>
@@ -235,7 +235,7 @@ export function ConditionalRulesEditor({
               <div>
                 <label
                   htmlFor={`${ruleId}-value`}
-                  className="mb-1 block text-[10px] font-semibold text-muted-foreground"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground"
                 >
                   Match Value
                 </label>
@@ -356,7 +356,7 @@ export function ConditionalRulesEditor({
                   <p className="mt-1 text-destructive">Enter numeric values separated by commas.</p>
                 )}
                 {sourceField?.type === 'select' && (
-                  <p className="mt-1 text-[10px] text-muted-foreground">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     Use the option's saved value, not its label.
                   </p>
                 )}
@@ -696,7 +696,7 @@ export function VisibilityEditor({
             />
             Restrict editing to when conditions match
           </label>
-          <p className="text-[10px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Narrows stage access; it cannot grant editing. Who can edit at each stage is set in
             Stage Field Access.
           </p>
@@ -756,7 +756,7 @@ export function RequirementSelect({
         <option value="always">Always required</option>
         <option value="when">Required only when conditions match</option>
       </Select>
-      <p className="text-[10px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {hint ?? 'Checked only while the field is visible and editable for the current stage.'}
       </p>
     </div>
@@ -788,7 +788,7 @@ function LegacyEffectsPanel({
   const labelFor = (key: string) => sources.find((field) => field.key === key)?.label ?? key;
   return (
     <div
-      className="space-y-2 rounded border border-amber-500/40 bg-amber-500/5 p-3 text-xs"
+      className="space-y-2 rounded border border-warning/40 bg-warning/5 p-3 text-xs"
       aria-labelledby={`${id}-legacy-title`}
     >
       <p id={`${id}-legacy-title`} className="font-semibold">

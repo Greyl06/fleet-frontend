@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/table';
 import type { LoadState } from '@/components/layout/DataLoadNotice';
 import { cn } from '@/lib/utils';
+import type { WriteResult } from '@/features/operations/OperationsDataContext';
 import {
   Gauge,
   Wrench,
@@ -49,7 +50,7 @@ export interface VehicleItem {
 interface VehicleRegistryTableProps {
   vehicles: VehicleItem[];
   /** Resolves true once the server has saved the reading. */
-  onLogMileage: (vehicleId: string, newKm: number) => Promise<boolean>;
+  onLogMileage: (vehicleId: string, newKm: number) => Promise<WriteResult>;
   onRequestRepair: (vehicle: VehicleItem) => void;
   onSchedulePms: (vehicle: VehicleItem) => void;
   /** Server load state: shows skeleton rows while loading and an error with Retry on failure. */
@@ -149,7 +150,7 @@ function MileageEditor({
   className,
 }: {
   vehicle: VehicleItem;
-  onSave: (km: number) => Promise<boolean>;
+  onSave: (km: number) => Promise<WriteResult>;
   onCancel: () => void;
   /** The table row and the mobile card both render an editor; ids must stay unique. */
   layout: 'row' | 'card';
@@ -176,7 +177,8 @@ function MileageEditor({
     setSaving(true);
     try {
       // The caller shows the success toast; on failure the editor stays open to retry.
-      await onSave(km);
+      const result = await onSave(km);
+      if (!result.ok) setError(`Not saved: ${result.message}`);
     } finally {
       setSaving(false);
     }
@@ -401,9 +403,9 @@ export function VehicleRegistryTable({
 
   const handleSaveMileage = async (vehicleId: string, km: number) => {
     // Keep the editor open on failure so the reading can be corrected and resent.
-    const saved = await onLogMileage(vehicleId, km);
-    if (saved) setSelectedVehicleId(null);
-    return saved;
+    const result = await onLogMileage(vehicleId, km);
+    if (result.ok) setSelectedVehicleId(null);
+    return result;
   };
 
   const renderActions = (v: VehicleItem, layout: 'row' | 'card') => {
@@ -640,7 +642,7 @@ export function VehicleRegistryTable({
                           </TableCell>
                           <TableCell className="text-foreground/80">
                             {v.assignedDriver || (
-                              <span className="text-muted-foreground italic">Unassigned</span>
+                              <span className="text-muted-foreground">Unassigned</span>
                             )}
                           </TableCell>
                           <TableCell className="font-mono font-medium tabular-nums whitespace-nowrap">
@@ -705,7 +707,7 @@ export function VehicleRegistryTable({
                         <dt className="text-muted-foreground">Driver</dt>
                         <dd className="font-medium text-foreground">
                           {v.assignedDriver || (
-                            <span className="italic text-muted-foreground">Unassigned</span>
+                            <span className="text-muted-foreground">Unassigned</span>
                           )}
                         </dd>
                       </div>

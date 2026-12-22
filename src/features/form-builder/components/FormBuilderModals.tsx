@@ -226,7 +226,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
           icon={Trash2}
           title={`Delete Draft v${definition.version}?`}
           badge={
-            <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:text-red-400 border border-red-500/20">
+            <span className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive border border-destructive/20">
               v{definition.version} Draft
             </span>
           }
@@ -259,8 +259,8 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
               </div>
             </div>
 
-            <div className="rounded-xl border border-red-500/20 bg-red-500/10 dark:bg-red-950/20 p-3 text-xs text-red-700 dark:text-red-300 flex items-start gap-2.5">
-              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+            <div className="rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive flex items-start gap-2.5">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-destructive" />
               <span className="leading-relaxed">
                 Published baseline and historical form submissions are unaffected. This draft cannot
                 be recovered once removed.
@@ -279,7 +279,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
           icon={ShieldCheck}
           title="Confirm Field Retirement"
           badge={
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400 border border-amber-500/20">
+            <span className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning border border-warning/20">
               v{definition.version} Release
             </span>
           }
@@ -307,7 +307,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
                 {retiredKeysToConfirm.map((key) => (
                   <span
                     key={key}
-                    className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-2 py-0.5 font-mono text-xs font-semibold text-amber-700 dark:text-amber-300 border border-amber-500/30"
+                    className="inline-flex items-center gap-1 rounded bg-warning/10 px-2 py-0.5 font-mono text-xs font-semibold text-warning border border-warning/30"
                   >
                     <Lock className="h-3 w-3 opacity-60" />
                     {key}
@@ -318,14 +318,14 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
 
             <div className="space-y-2 text-xs text-muted-foreground bg-card border border-border/70 rounded-xl p-3">
               <div className="flex items-start gap-2">
-                <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">✓</span>
+                <span className="font-bold text-success shrink-0">✓</span>
                 <span>
                   <strong className="text-foreground">Historical Data Preserved:</strong> All
                   previous submissions retain their data for these fields for audit and compliance.
                 </span>
               </div>
               <div className="flex items-start gap-2">
-                <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">✓</span>
+                <span className="font-bold text-success shrink-0">✓</span>
                 <span>
                   <strong className="text-foreground">Clean Future Submissions:</strong> New
                   submissions under version {definition.version} will no longer show or require
@@ -346,7 +346,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
           icon={Edit3}
           title="Rename Form Template"
           badge={
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary border border-primary/20 font-mono">
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary border border-primary/20 font-mono">
               {definition.key}
             </span>
           }
@@ -399,7 +399,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
           icon={Tag}
           title={`Release Label for v${definition.version ?? 'draft'}`}
           badge={
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary border border-primary/20">
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary border border-primary/20">
               v{definition.version ?? 'draft'} · {definition.status}
             </span>
           }
@@ -453,7 +453,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
           icon={CheckCircle2}
           title={`Set Version v${definition.version ?? 'draft'} as Active?`}
           badge={
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+            <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-xs font-semibold text-success border border-success/20">
               v{definition.version ?? 'draft'} · {definition.status}
             </span>
           }
@@ -561,12 +561,13 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
 
             {/* Filter Pills & Result Summary */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-0.5">
-              <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60">
+              <div role="group" aria-label="Filter forms by status" className="flex flex-wrap items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60">
                 <button
                   type="button"
                   onClick={() => setFormsDirectoryFilter('all')}
+                  aria-pressed={formsDirectoryFilter === 'all'}
                   className={cn(
-                    'px-2.5 py-1 rounded-md text-xs font-medium transition',
+                    'px-2.5 py-1 min-h-8 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     formsDirectoryFilter === 'all'
                       ? 'bg-background text-foreground shadow-xs font-semibold'
                       : 'text-muted-foreground hover:text-foreground',
@@ -577,32 +578,34 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
                 <button
                   type="button"
                   onClick={() => setFormsDirectoryFilter('published')}
+                  aria-pressed={formsDirectoryFilter === 'published'}
                   className={cn(
-                    'px-2.5 py-1 rounded-md text-xs font-medium transition inline-flex items-center gap-1.5',
+                    'px-2.5 py-1 min-h-8 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     formsDirectoryFilter === 'published'
-                      ? 'bg-background text-emerald-700 dark:text-emerald-400 shadow-xs font-semibold'
+                      ? 'bg-background text-success shadow-xs font-semibold'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-success" />
                   Published ({formsDirectoryCounts.published})
                 </button>
                 <button
                   type="button"
                   onClick={() => setFormsDirectoryFilter('draft')}
+                  aria-pressed={formsDirectoryFilter === 'draft'}
                   className={cn(
-                    'px-2.5 py-1 rounded-md text-xs font-medium transition inline-flex items-center gap-1.5',
+                    'px-2.5 py-1 min-h-8 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     formsDirectoryFilter === 'draft'
-                      ? 'bg-background text-amber-800 dark:text-amber-400 shadow-xs font-semibold'
+                      ? 'bg-background text-warning shadow-xs font-semibold'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-warning" />
                   Draft Only ({formsDirectoryCounts.draft})
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 text-muted-foreground text-[11px]">
+              <div className="flex items-center gap-2 text-muted-foreground text-xs tabular-nums">
                 <span>
                   Showing {filteredFormsDirectory.length} of {allFormsListLength}
                 </span>
@@ -656,7 +659,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
                     <div
                       key={form.key}
                       className={cn(
-                        'flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border p-3 sm:p-3.5 transition text-left',
+                        'flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border p-3 sm:p-3.5 transition-colors text-left',
                         isCurrent
                           ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/20'
                           : 'border-border bg-card hover:border-border/80 hover:bg-muted/30',
@@ -667,20 +670,20 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
                           <span className="font-bold text-sm text-foreground truncate">
                             {form.name}
                           </span>
-                          <span className="font-mono text-[10px] bg-muted px-1.5 py-0.5 rounded border border-border text-muted-foreground">
+                          <span className="font-mono text-xs bg-muted px-1.5 py-0.5 rounded border border-border text-muted-foreground">
                             {form.key}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                           {form.publishedVersion ? (
-                            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
-                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />v
+                            <span className="inline-flex items-center gap-1 text-success font-medium">
+                              <span className="h-1.5 w-1.5 rounded-full bg-success" />v
                               {form.publishedVersion} Published
                               {form.publishedVersionName ? ` (${form.publishedVersionName})` : ''}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-400 font-medium">
-                              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                            <span className="inline-flex items-center gap-1 text-warning font-medium">
+                              <span className="h-1.5 w-1.5 rounded-full bg-warning" />
                               Draft only (v{form.latestVersion})
                             </span>
                           )}
@@ -718,7 +721,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
                               e.stopPropagation();
                               setFormToDelete(form);
                             }}
-                            className="h-8 w-8 p-0 text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                            className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                             aria-label={`Delete form template "${form.name}"`}
                             title={`Delete form template "${form.name}"`}
                           >
@@ -726,7 +729,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
                           </Button>
                         ) : (
                           <span
-                            className="text-[10px] font-semibold text-muted-foreground/50 uppercase px-1.5 py-0.5 rounded border border-border/40 select-none"
+                            className="text-xs font-medium text-muted-foreground px-1.5 py-0.5 rounded border border-border/60 select-none"
                             title="Core system form cannot be deleted"
                           >
                             System
@@ -752,7 +755,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
             icon={Trash2}
             title={`Delete Form "${formToDelete.name}"?`}
             badge={
-              <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:text-red-400 border border-red-500/20 font-mono">
+              <span className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive border border-destructive/20 font-mono">
                 {formToDelete.key}
               </span>
             }
@@ -770,8 +773,8 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
               </p>
 
               {formToDelete.key === activeFormKey && (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 dark:bg-amber-950/20 p-3 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
-                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-800 dark:text-amber-400" />
+                <div className="rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-warning flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-warning" />
                   <span>
                     This form is currently open in the editor. Upon deletion, you will be redirected
                     back to the default Transportation Service Request Form.
@@ -800,8 +803,8 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
                 </div>
               </div>
 
-              <div className="rounded-xl border border-red-500/20 bg-red-500/10 dark:bg-red-950/20 p-3 text-xs text-red-700 dark:text-red-300 flex items-start gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+              <div className="rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-destructive" />
                 <span>
                   <strong>Audit Protection:</strong> If this form has existing workflow submissions,
                   deletion is blocked by policy to preserve enterprise audit records.
@@ -884,65 +887,60 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-foreground block">
+              <p id="new-form-template-label" className="text-xs font-semibold text-foreground">
                 Starting Template
-              </label>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <div
-                  onClick={() => setNewFormTemplate('blank')}
-                  className={cn(
-                    'cursor-pointer rounded-xl border p-3 text-left transition',
-                    newFormTemplate === 'blank'
-                      ? 'border-primary bg-primary/5 ring-1 ring-primary/20'
-                      : 'border-border hover:bg-muted/30',
-                  )}
-                >
-                  <div className="font-semibold text-xs text-foreground flex items-center justify-between">
-                    <span>Blank Form</span>
-                    {newFormTemplate === 'blank' && <Check className="h-3.5 w-3.5 text-primary" />}
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1 leading-snug">
-                    Clean canvas with 1 initial section.
-                  </p>
-                </div>
-
-                <div
-                  onClick={() => setNewFormTemplate('inspection')}
-                  className={cn(
-                    'cursor-pointer rounded-xl border p-3 text-left transition',
-                    newFormTemplate === 'inspection'
-                      ? 'border-primary bg-primary/5 ring-1 ring-primary/20'
-                      : 'border-border hover:bg-muted/30',
-                  )}
-                >
-                  <div className="font-semibold text-xs text-foreground flex items-center justify-between">
-                    <span>Inspection</span>
-                    {newFormTemplate === 'inspection' && (
-                      <Check className="h-3.5 w-3.5 text-primary" />
-                    )}
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1 leading-snug">
-                    Vehicle lookup, odometer & checklist.
-                  </p>
-                </div>
-
-                <div
-                  onClick={() => setNewFormTemplate('tsrf')}
-                  className={cn(
-                    'cursor-pointer rounded-xl border p-3 text-left transition',
-                    newFormTemplate === 'tsrf'
-                      ? 'border-primary bg-primary/5 ring-1 ring-primary/20'
-                      : 'border-border hover:bg-muted/30',
-                  )}
-                >
-                  <div className="font-semibold text-xs text-foreground flex items-center justify-between">
-                    <span>TSRF Clone</span>
-                    {newFormTemplate === 'tsrf' && <Check className="h-3.5 w-3.5 text-primary" />}
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1 leading-snug">
-                    Full multi-stop fleet request workflow.
-                  </p>
-                </div>
+              </p>
+              <div
+                role="radiogroup"
+                aria-labelledby="new-form-template-label"
+                className="grid gap-2 sm:grid-cols-3"
+              >
+                {(
+                  [
+                    {
+                      id: 'blank',
+                      title: 'Blank Form',
+                      description: 'Clean canvas with 1 initial section.',
+                    },
+                    {
+                      id: 'inspection',
+                      title: 'Inspection',
+                      description: 'Vehicle lookup, odometer & checklist.',
+                    },
+                    {
+                      id: 'tsrf',
+                      title: 'TSRF Clone',
+                      description: 'Full multi-stop fleet request workflow.',
+                    },
+                  ] as const
+                ).map((template) => {
+                  const selected = newFormTemplate === template.id;
+                  return (
+                    <button
+                      key={template.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setNewFormTemplate(template.id)}
+                      className={cn(
+                        'rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
+                        selected
+                          ? 'border-primary bg-primary/5 ring-1 ring-primary/20'
+                          : 'border-border hover:bg-muted/30',
+                      )}
+                    >
+                      <span className="font-semibold text-xs text-foreground flex items-center justify-between">
+                        <span>{template.title}</span>
+                        {selected && (
+                          <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                        )}
+                      </span>
+                      <span className="block text-xs text-muted-foreground mt-1 leading-snug">
+                        {template.description}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -982,7 +980,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
             title="Remove Published Field?"
             badge={
               publishedBaseline?.version ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                <span className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning border border-warning/20">
                   <Lock className="h-2.5 w-2.5" /> v{publishedBaseline.version} Published
                 </span>
               ) : undefined
@@ -991,7 +989,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
             cancelText="Cancel"
           >
             <div className="space-y-3">
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 dark:bg-amber-950/20 p-3.5 space-y-2">
+              <div className="rounded-xl border border-warning/30 bg-warning/5 p-3.5 space-y-2">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
                   <span className="text-sm font-semibold text-foreground break-words">
                     "{fieldToDeletePrompt.field.label}"
@@ -1000,7 +998,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
                     {fieldToDeletePrompt.field.key}
                   </code>
                 </div>
-                <p className="text-xs text-amber-700 dark:text-amber-300">
+                <p className="text-xs text-warning">
                   This field is part of published baseline{' '}
                   <strong>v{publishedBaseline?.version}</strong>.
                 </p>
@@ -1008,7 +1006,10 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
 
               <div className="space-y-2 text-xs text-muted-foreground bg-muted/40 rounded-xl p-3 border border-border/60">
                 <div className="flex items-start gap-2">
-                  <span className="text-amber-800 dark:text-amber-400 font-bold shrink-0">⚠️</span>
+                  <AlertTriangle
+                    className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
                   <p className="leading-relaxed">
                     Removing it from this draft will{' '}
                     <strong className="text-foreground">schedule it for retirement</strong> when you
@@ -1016,7 +1017,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
                   </p>
                 </div>
                 <div className="flex items-start gap-2">
-                  <span className="text-emerald-700 dark:text-emerald-400 font-bold shrink-0">
+                  <span className="text-success font-bold shrink-0">
                     ✓
                   </span>
                   <p className="leading-relaxed">
@@ -1046,8 +1047,8 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
             cancelText="Cancel"
           >
             <div className="space-y-3">
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 dark:bg-amber-950/20 p-3.5 space-y-2">
-                <p className="text-xs text-amber-700 dark:text-amber-300">
+              <div className="rounded-xl border border-warning/30 bg-warning/5 p-3.5 space-y-2">
+                <p className="text-xs text-warning">
                   This section contains {sectionToDeletePrompt.publishedFieldKeys.length} published
                   field
                   {sectionToDeletePrompt.publishedFieldKeys.length === 1 ? '' : 's'}:
@@ -1056,7 +1057,7 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
                   {sectionToDeletePrompt.publishedFieldKeys.map((key) => (
                     <span
                       key={key}
-                      className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-2 py-0.5 font-mono text-xs font-semibold text-amber-700 dark:text-amber-300 border border-amber-500/30"
+                      className="inline-flex items-center gap-1 rounded bg-warning/10 px-2 py-0.5 font-mono text-xs font-semibold text-warning border border-warning/30"
                     >
                       <Lock className="h-3 w-3 opacity-60" />
                       {key}
@@ -1066,14 +1067,17 @@ export const FormBuilderModals: React.FC<FormBuilderModalsProps> = React.memo(
               </div>
               <div className="space-y-2 text-xs text-muted-foreground bg-muted/40 rounded-xl p-3 border border-border/60">
                 <div className="flex items-start gap-2">
-                  <span className="text-amber-800 dark:text-amber-400 font-bold shrink-0">⚠️</span>
+                  <AlertTriangle
+                    className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
                   <p className="leading-relaxed">
                     Removing this section will schedule these published fields for retirement upon
                     publishing.
                   </p>
                 </div>
                 <div className="flex items-start gap-2">
-                  <span className="text-emerald-700 dark:text-emerald-400 font-bold shrink-0">
+                  <span className="text-success font-bold shrink-0">
                     ✓
                   </span>
                   <p className="leading-relaxed">

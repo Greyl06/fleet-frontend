@@ -449,22 +449,22 @@ export function WorkflowDiagramPreview({
   }, [workflow, selectedStageId, fields]);
 
   return (
-    <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden transition duration-200">
+    <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
       {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-border/80 bg-muted/20">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20 shadow-xs">
-            <GitBranch className="h-5 w-5" />
+            <GitBranch className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-foreground">Approval Flow Diagram</h3>
-              <Badge variant="outline" className="text-[10px] h-5 px-1.5 font-medium">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold text-foreground">Approval Flow Diagram</h2>
+              <Badge variant="outline" className="text-xs h-5 px-1.5 font-medium tabular-nums">
                 {workflow.stages.length} Stages · {workflow.transitions.length} Transitions
               </Badge>
               {workflow.initialStage && (
-                <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
-                  <Sparkles className="h-2.5 w-2.5" /> Start:{' '}
+                <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-xs font-semibold text-success border border-success/20">
+                  <Sparkles className="h-3 w-3" aria-hidden="true" /> Start:{' '}
                   {workflow.stages.find((s) => s.id === workflow.initialStage)?.label ??
                     workflow.initialStage}
                 </span>
@@ -481,14 +481,18 @@ export function WorkflowDiagramPreview({
         <div className="flex items-center gap-2 flex-wrap">
           {/* Role Filter */}
           <div className="flex items-center gap-1 text-xs">
-            <span className="text-muted-foreground text-[11px] font-medium hidden md:inline">
-              Role Filter:
-            </span>
+            <label
+              htmlFor="workflow-diagram-role"
+              className="text-muted-foreground text-xs font-medium hidden md:inline"
+            >
+              Role filter
+            </label>
             <select
+              id="workflow-diagram-role"
               aria-label="Filter by role"
               value={selectedRole}
               onChange={(e) => setSelectedRole(e.target.value)}
-              className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs font-medium text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-primary"
+              className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs font-medium text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="all">All Roles ({allWorkflowRoles.length})</option>
               {allWorkflowRoles.map((role) => (
@@ -512,7 +516,10 @@ export function WorkflowDiagramPreview({
             >
               <ZoomOut className="h-3.5 w-3.5" />
             </Button>
-            <span className="px-1.5 text-[11px] font-mono text-muted-foreground min-w-[42px] text-center">
+            <span
+              aria-live="polite"
+              className="px-1.5 text-xs font-mono tabular-nums text-muted-foreground min-w-[42px] text-center"
+            >
               {Math.round(zoom * 100)}%
             </span>
             <Button
@@ -530,7 +537,7 @@ export function WorkflowDiagramPreview({
               type="button"
               variant="ghost"
               size="icon"
-              className="h-7 w-7 rounded-md text-[10px]"
+              className="h-7 w-7 rounded-md"
               aria-label="Reset Zoom"
               title="Reset Zoom"
               onClick={() => setZoom(1)}
@@ -545,10 +552,12 @@ export function WorkflowDiagramPreview({
             variant="ghost"
             size="sm"
             onClick={() => setIsCollapsed(!isCollapsed)}
+            aria-expanded={!isCollapsed}
             className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
           >
             {isCollapsed ? 'Show Diagram' : 'Hide Diagram'}
             <ChevronDown
+              aria-hidden="true"
               className={`ml-1 h-3.5 w-3.5 transition-transform duration-200 ${
                 isCollapsed ? '-rotate-90' : 'rotate-0'
               }`}
@@ -560,7 +569,7 @@ export function WorkflowDiagramPreview({
       {!isCollapsed && (
         <>
           {/* Legend Banner */}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-5 py-2 bg-muted/10 border-b border-border/50 text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-5 py-2 bg-muted/10 border-b border-border/50 text-xs text-muted-foreground">
             <span className="font-semibold text-foreground flex items-center gap-1">
               <Layers className="h-3 w-3" /> Status Legend:
             </span>
@@ -585,23 +594,28 @@ export function WorkflowDiagramPreview({
             <span className="inline-flex items-center gap-1">
               <span className="h-2 w-2 rounded-full bg-red-500" /> Rejected / Cancelled
             </span>
-            <span className="ml-auto text-[10px] italic hidden lg:inline">
-              Tip: Click any stage card to highlight connections or jump to editor
+            <span className="ml-auto text-xs text-muted-foreground hidden lg:inline">
+              Tip: Select a stage card to highlight connections or jump to its editor
             </span>
           </div>
 
           {/* Interactive Scrollable Canvas */}
           <div
             ref={canvasRef}
-            className="relative w-full overflow-x-auto overflow-y-hidden bg-dot-grid p-6 min-h-[360px] select-none"
+            className="relative w-full overflow-auto bg-dot-grid p-6 min-h-[360px] max-h-[70vh] select-none"
             style={{
               backgroundImage:
                 'radial-gradient(circle, hsl(var(--muted-foreground) / 0.12) 1px, transparent 1px)',
               backgroundSize: '24px 24px',
             }}
           >
+            {/* The sizer takes the zoomed footprint so the scroll area grows with the zoom. */}
             <div
-              className="relative transition-transform duration-150 origin-top-left"
+              className="relative"
+              style={{ width: canvasWidth * zoom, height: canvasHeight * zoom }}
+            >
+            <div
+              className="absolute left-0 top-0 origin-top-left"
               style={{
                 width: canvasWidth,
                 height: canvasHeight,
@@ -719,7 +733,6 @@ export function WorkflowDiagramPreview({
                           edge.isLoopback ? '5,4' : isHighlighted ? '6,3' : undefined
                         }
                         markerEnd={markerId}
-                        className={isHighlighted ? 'animate-pulse' : ''}
                       />
 
                       {/* Transition Action / Roles Pill */}
@@ -729,9 +742,9 @@ export function WorkflowDiagramPreview({
                           className="cursor-pointer"
                         >
                           <rect
-                            x="-32"
+                            x="-42"
                             y="-11"
-                            width="64"
+                            width="84"
                             height="22"
                             rx="11"
                             fill="hsl(var(--card))"
@@ -743,15 +756,15 @@ export function WorkflowDiagramPreview({
                             x="0"
                             y="4"
                             textAnchor="middle"
-                            fontSize="9"
+                            fontSize="11"
                             fontWeight="600"
                             fill="hsl(var(--foreground))"
                             className="font-mono select-none pointer-events-none"
                           >
                             {edge.transition.action === 'resubmitted'
-                              ? '↺ Return'
+                              ? 'Return'
                               : edge.transition.reasonRequired
-                                ? '⚠️ Req.'
+                                ? 'Reason req.'
                                 : `${edge.transition.roles.length} role${
                                     edge.transition.roles.length === 1 ? '' : 's'
                                   }`}
@@ -791,22 +804,27 @@ export function WorkflowDiagramPreview({
                   (Boolean(selectedStageId) && !isSelected && !isConnectedToSelected);
 
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={node.stage.id}
                     id={`diagram-node-${node.stage.id}`}
+                    aria-pressed={isSelected}
+                    aria-label={`${node.stage.label} stage${node.isInitial ? ' (entry)' : ''}`}
+                    onFocus={() => setHoveredStageId(node.stage.id)}
+                    onBlur={() => setHoveredStageId(null)}
                     onClick={() => {
                       setSelectedStageId(isSelected ? null : node.stage.id);
                       if (onSelectStage) onSelectStage(node.stage.id);
                     }}
                     onMouseEnter={() => setHoveredStageId(node.stage.id)}
                     onMouseLeave={() => setHoveredStageId(null)}
-                    className={`absolute flex flex-col justify-between rounded-xl border p-3 cursor-pointer transition duration-200 select-none bg-card ${
+                    className={`absolute flex flex-col justify-between rounded-xl border p-3 text-left cursor-pointer transition-[box-shadow,opacity] duration-150 select-none bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                       style.border
                     } ${style.glow} ${
                       isSelected
-                        ? 'ring-2 ring-primary shadow-lg scale-105 z-30'
+                        ? 'ring-2 ring-primary shadow-lg z-30'
                         : isHovered
-                          ? 'shadow-md scale-[1.02] z-20'
+                          ? 'shadow-md z-20'
                           : 'shadow-xs z-10'
                     }`}
                     style={{
@@ -818,55 +836,56 @@ export function WorkflowDiagramPreview({
                     }}
                   >
                     {/* Top line: Initial Badge / Category Badge */}
-                    <div className="flex items-center justify-between gap-1 w-full">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <div
+                    <span className="flex items-center justify-between gap-1 w-full">
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span
                           className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${style.bg} ${style.text}`}
                         >
-                          <IconComponent className="h-3.5 w-3.5" />
-                        </div>
+                          <IconComponent className="h-3.5 w-3.5" aria-hidden="true" />
+                        </span>
                         <span className="text-xs font-bold text-foreground truncate">
                           {node.stage.label}
                         </span>
-                      </div>
+                      </span>
 
                       {node.isInitial ? (
-                        <span className="shrink-0 inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-                          ENTRY
+                        <span className="shrink-0 inline-flex items-center rounded-full bg-success/10 px-1.5 text-xs font-semibold text-success border border-success/30">
+                          Entry
                         </span>
                       ) : (
                         <span
-                          className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold border ${style.badgeBg}`}
+                          className={`min-w-0 max-w-[55%] truncate rounded-full px-1.5 text-xs font-medium border ${style.badgeBg}`}
                         >
                           {statusLabelMap.get(node.stage.statusCategory) ??
                             CATEGORY_STYLES[node.stage.statusCategory]?.label ??
                             formatStatusFallback(node.stage.statusCategory)}
                         </span>
                       )}
-                    </div>
+                    </span>
 
                     {/* Bottom line: Stage ID & Transition Counts */}
-                    <div className="flex items-center justify-between text-[10px] text-muted-foreground pt-1 border-t border-border/40">
-                      <code className="font-mono bg-muted/60 px-1.5 py-0.5 rounded text-[10px] truncate max-w-[120px]">
+                    <span className="flex items-center justify-between gap-1 text-xs text-muted-foreground pt-1 border-t border-border/40">
+                      <code className="font-mono bg-muted/60 px-1.5 rounded text-[11px] truncate max-w-[120px]">
                         {node.stage.id}
                       </code>
 
                       {/* In/Out badges */}
-                      <div className="flex items-center gap-1 shrink-0 font-mono">
+                      <span className="flex items-center gap-1 shrink-0 font-mono tabular-nums">
                         <span
                           title="Incoming transitions"
-                          className="text-emerald-700 dark:text-emerald-400"
+                          className="text-success"
                         >
                           ↓{workflow.transitions.filter((t) => t.to === node.stage.id).length}
                         </span>
                         <span title="Outgoing transitions" className="text-primary">
                           ↑{workflow.transitions.filter((t) => t.from === node.stage.id).length}
                         </span>
-                      </div>
-                    </div>
-                  </div>
+                      </span>
+                    </span>
+                  </button>
                 );
               })}
+            </div>
             </div>
           </div>
 
@@ -888,14 +907,14 @@ export function WorkflowDiagramPreview({
                   )}
                 </div>
                 <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-sm text-foreground">
                       Stage: {activeStage.label}
                     </span>
                     <code className="font-mono text-[11px] bg-muted px-1.5 py-0.5 rounded">
                       {activeStage.id}
                     </code>
-                    <Badge variant="outline" className="text-[10px]">
+                    <Badge variant="outline" className="text-xs">
                       {statusLabelMap.get(activeStage.statusCategory) ??
                         CATEGORY_STYLES[activeStage.statusCategory]?.label ??
                         formatStatusFallback(activeStage.statusCategory)}
@@ -912,7 +931,7 @@ export function WorkflowDiagramPreview({
                         .join(', ') || 'Terminal'}
                     </span>
                     {activeStageRequiredFields.length > 0 && (
-                      <span className="text-amber-800 dark:text-amber-400 font-medium">
+                      <span className="text-warning font-medium">
                         Required fields:{' '}
                         <span className="font-normal text-foreground">
                           {activeStageRequiredFields.join(', ')}
@@ -923,7 +942,7 @@ export function WorkflowDiagramPreview({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Button
                   type="button"
                   variant="outline"

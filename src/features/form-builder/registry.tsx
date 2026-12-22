@@ -263,7 +263,7 @@ function SignatureFieldRenderer(props: FieldRendererProps) {
             {...ariaState(props)}
           />
           {isImage && (
-            <p className="text-[10px] text-emerald-700 dark:text-emerald-400">Signature captured</p>
+            <p className="text-xs text-success" role="status">Signature captured</p>
           )}
         </div>
       )}
@@ -316,19 +316,14 @@ export const fieldRegistry: Record<FieldType, FieldRenderer> = {
     const selected = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
     const isVertical = field.choiceLayout === 'vertical';
     return (
-      <div
-        id={field.key}
-        role="radiogroup"
-        aria-label={field.label}
-        {...ariaState(props)}
-        className={isVertical ? 'flex flex-col gap-2' : 'flex flex-wrap gap-2'}
-      >
+      // Named by the surrounding fieldset/legend in FormRenderer.
+      <div id={field.key} className={isVertical ? 'flex flex-col gap-2' : 'flex flex-wrap gap-2'}>
         {(field.options ?? []).map((option) => {
           const checked = selected === option.value;
           return (
             <label
               key={option.value}
-              className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
+              className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${
                 disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
               } ${
                 checked
@@ -343,6 +338,7 @@ export const fieldRegistry: Record<FieldType, FieldRenderer> = {
                 checked={checked}
                 required={field.required}
                 disabled={disabled}
+                {...ariaState(props)}
                 onChange={() => onChange(option.value)}
                 className="h-4 w-4 accent-primary"
               />
@@ -397,31 +393,29 @@ export const fieldRegistry: Record<FieldType, FieldRenderer> = {
   checkbox: (props) => {
     const { field, value, onChange, disabled } = props;
     return (
-      <label className="flex items-center gap-2 text-sm cursor-pointer">
-        <input
-          id={field.key}
-          {...ariaState(props)}
-          type="checkbox"
-          checked={value === true}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.checked)}
-          className="rounded border-input text-primary focus:ring-ring"
-        />
-        {field.label}
-      </label>
+      // FormRenderer renders the visible label next to it (once).
+      <input
+        id={field.key}
+        {...ariaState(props)}
+        type="checkbox"
+        checked={value === true}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-4 w-4 shrink-0 cursor-pointer rounded border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+      />
     );
   },
   notice: ({ field }) => (
     <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 text-xs sm:text-sm text-foreground flex items-start gap-3">
       <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0 mt-0.5">
-        <Info className="h-4 w-4" />
+        <Info className="h-4 w-4" aria-hidden="true" />
       </div>
       <div className="flex-1 text-muted-foreground leading-relaxed">{field.content}</div>
     </div>
   ),
   heading: ({ field }) => (
     <div className="pt-2 pb-1 border-b border-border/60">
-      <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">{field.label}</h4>
+      <h4 className="text-sm font-semibold text-foreground">{field.label}</h4>
       {field.content && <p className="mt-0.5 text-xs text-muted-foreground">{field.content}</p>}
     </div>
   ),

@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, AlertTriangle, Clock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Skeleton } from '@/components/ui/skeleton';
 import { FormRenderer } from './FormRenderer';
 import { TSRFSubmissionTracker } from './TSRFSubmissionTracker';
 import { TSRFDetailView } from './TSRFDetailView';
@@ -127,6 +129,14 @@ export function PublishedTsrfForm({ onSubmit }: PublishedTsrfFormProps) {
         }
       : DEFAULT_TSRF_CUTOFF;
   }, [workflow]);
+  // Re-evaluate the cutoff banner every minute so an open tab flips to the late warning on time.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (id !== 'new') return;
+    setNow(new Date());
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [id]);
   const cutoffLabel = new Date(
     Date.UTC(2000, 0, 1, cutoffConfig.cutoffHour, cutoffConfig.cutoffMinute),
   ).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
@@ -181,8 +191,8 @@ export function PublishedTsrfForm({ onSubmit }: PublishedTsrfFormProps) {
     return (
       <div className="space-y-6">
         {/* Navigation & Header */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border/50 pb-4">
-          <div className="space-y-1">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border/50 pb-4">
+          <div className="min-w-0 space-y-1">
             <Button
               type="button"
               variant="ghost"
@@ -190,10 +200,10 @@ export function PublishedTsrfForm({ onSubmit }: PublishedTsrfFormProps) {
               className="gap-2 -ml-2 text-xs font-medium text-muted-foreground hover:text-foreground"
               onClick={() => navigate('/tsrf')}
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Back to Request Register
             </Button>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
               Create New Transportation Service Request
             </h1>
           </div>
@@ -205,31 +215,25 @@ export function PublishedTsrfForm({ onSubmit }: PublishedTsrfFormProps) {
           </Badge>
         </div>
 
-        {/* Proactive 4:00 PM Cutoff Alerting Banner (TICKET-109 / Deliverable G.2) */}
+        {/* Cutoff banner (TICKET-109 / Deliverable G.2). Static page context: not a live region. */}
         {(() => {
-          const cutoffEval = evaluateTsrfSubmissionTime(new Date(), cutoffConfig);
+          const cutoffEval = evaluateTsrfSubmissionTime(now, cutoffConfig);
           if (cutoffEval.isFlaggedAfterCutoff) {
             return (
-              <div
-                role="alert"
-                className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-foreground shadow-xs"
-              >
-                <div className="rounded-lg bg-amber-500/20 p-2 text-amber-800 dark:text-amber-400 shrink-0 mt-0.5">
-                  <AlertTriangle className="h-5 w-5" />
+              <div className="flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-foreground">
+                <div className="rounded-lg bg-warning/15 p-2 text-warning shrink-0 mt-0.5">
+                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-sm font-bold text-foreground">
                       Late Intake Cutoff Warning
                     </h2>
-                    <Badge
-                      variant="destructive"
-                      className="text-[10px] uppercase font-mono px-1.5 py-0"
-                    >
+                    <Badge variant="destructive-soft" className="text-xs font-semibold tabular-nums">
                       Past {cutoffLabel}
                     </Badge>
                   </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
+                  <p className="text-sm text-muted-foreground leading-relaxed">
                     The current submission time is past the standard organization cutoff deadline (
                     <strong>
                       {cutoffLabel} {cutoffConfig.timeZone}
@@ -243,9 +247,9 @@ export function PublishedTsrfForm({ onSubmit }: PublishedTsrfFormProps) {
             );
           }
           return (
-            <div className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
               <div className="flex items-center gap-2">
-                <Clock className="h-4 w-4 text-primary" />
+                <Clock className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
                 <span>
                   Standard Logistics Intake Window:{' '}
                   <strong>
@@ -253,8 +257,8 @@ export function PublishedTsrfForm({ onSubmit }: PublishedTsrfFormProps) {
                   </strong>
                 </span>
               </div>
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />
                 On-Time Window Open
               </span>
             </div>
@@ -263,21 +267,44 @@ export function PublishedTsrfForm({ onSubmit }: PublishedTsrfFormProps) {
 
         {/* Form Renderer */}
         {loadingDefinition ? (
-          <p role="status" className="text-sm">
-            Loading published request form...
-          </p>
-        ) : definitionError ? (
-          <div role="alert" className="space-y-3 text-sm text-destructive">
-            <p>{definitionError}</p>
-            <Button variant="outline" onClick={() => setReloadDefinition((value) => value + 1)}>
-              Retry Loading
-            </Button>
+          <div className="space-y-4" aria-busy="true">
+            <span role="status" className="sr-only">
+              Loading published request form…
+            </span>
+            {[0, 1].map((card) => (
+              <div key={card} className="space-y-4 rounded-xl border border-border/70 p-5">
+                <Skeleton className="h-4 w-48" />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {[0, 1, 2, 3].map((cell) => (
+                    <div key={cell} className="space-y-2">
+                      <Skeleton className="h-3 w-24" />
+                      <Skeleton className="h-9" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
+        ) : definitionError ? (
+          <EmptyState
+            tone="error"
+            icon={AlertTriangle}
+            title="The request form couldn't be loaded"
+            description={definitionError}
+            action={
+              <Button variant="outline" onClick={() => setReloadDefinition((value) => value + 1)}>
+                Retry Loading
+              </Button>
+            }
+          />
         ) : (
           <>
             {staleVersion && (
-              <div role="alert" className="space-y-3 border border-border rounded-lg p-4">
-                <p className="text-sm">
+              <div
+                role="alert"
+                className="space-y-3 rounded-lg border border-warning/40 bg-warning/10 p-4"
+              >
+                <p className="text-sm text-foreground">
                   The form changed. Your entries are retained until you reload and review the
                   updated form.
                 </p>

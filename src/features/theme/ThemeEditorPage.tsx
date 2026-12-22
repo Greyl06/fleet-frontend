@@ -111,7 +111,6 @@ const DEFAULT_LIGHT: ThemeVars = {
 
 interface Preset {
   name: string;
-  emoji: string;
   dark: Partial<ThemeVars>;
   light: Partial<ThemeVars>;
 }
@@ -124,7 +123,6 @@ const LABEL_LIGHT: HSLColor = { h: 210, s: 40, l: 98 };
 const PRESETS: Preset[] = [
   {
     name: 'Ocean Blue (Default)',
-    emoji: '🌊',
     dark: {
       primary: { h: 217, s: 91, l: 60 },
       primaryForeground: LABEL_DARK,
@@ -138,7 +136,6 @@ const PRESETS: Preset[] = [
   },
   {
     name: 'Forest Green',
-    emoji: '🌿',
     dark: {
       primary: { h: 142, s: 76, l: 46 },
       primaryForeground: LABEL_DARK,
@@ -152,7 +149,6 @@ const PRESETS: Preset[] = [
   },
   {
     name: 'Sunset Orange',
-    emoji: '🌅',
     dark: {
       primary: { h: 24, s: 95, l: 58 },
       primaryForeground: LABEL_DARK,
@@ -166,7 +162,6 @@ const PRESETS: Preset[] = [
   },
   {
     name: 'Amethyst Purple',
-    emoji: '💜',
     dark: {
       primary: { h: 271, s: 80, l: 60 },
       primaryForeground: LABEL_LIGHT,
@@ -180,7 +175,6 @@ const PRESETS: Preset[] = [
   },
   {
     name: 'Rose Pink',
-    emoji: '🌹',
     dark: {
       primary: { h: 344, s: 85, l: 60 },
       primaryForeground: LABEL_DARK,
@@ -194,7 +188,6 @@ const PRESETS: Preset[] = [
   },
   {
     name: 'Slate Mono',
-    emoji: '⬜',
     dark: {
       primary: { h: 215, s: 25, l: 65 },
       primaryForeground: LABEL_DARK,
@@ -208,7 +201,6 @@ const PRESETS: Preset[] = [
   },
   {
     name: 'Teal Cyan',
-    emoji: '🩵',
     dark: {
       primary: { h: 186, s: 80, l: 50 },
       primaryForeground: LABEL_DARK,
@@ -222,7 +214,6 @@ const PRESETS: Preset[] = [
   },
   {
     name: 'Ember Gold',
-    emoji: '🔥',
     dark: {
       primary: { h: 45, s: 95, l: 55 },
       primaryForeground: LABEL_DARK,
@@ -1154,10 +1145,7 @@ export function ThemeEditorPage() {
                           ))}
                         </div>
                       </div>
-                      <p className="text-xs font-semibold text-foreground">
-                        <span aria-hidden="true">{preset.emoji} </span>
-                        {preset.name}
-                      </p>
+                      <p className="text-xs font-semibold text-foreground">{preset.name}</p>
                     </button>
                   );
                 })}
@@ -1240,7 +1228,7 @@ export function ThemeEditorPage() {
                   style={{ fontFamily: themeFontStack(vars.fontSans) }}
                 >
                   <p className="text-sm text-muted-foreground">Font preview — {vars.fontSans}</p>
-                  <p className="text-2xl font-bold text-foreground">Hulma Fleet Management</p>
+                  <p className="text-2xl font-bold text-foreground">Fleet Hub</p>
                   <p className="text-base text-foreground">
                     Integrated vehicle operations, PMS scheduling, and procurement management.
                   </p>

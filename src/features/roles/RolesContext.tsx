@@ -273,6 +273,87 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
   },
 ];
 
+// ─── Permission catalogue persistence ─────────────────────────────────────────
+
+const PERMISSION_CATALOG_KEY = 'fleet_permission_catalog';
+
+type PermissionGroup = { label: string; permissions: Permission[] };
+
+interface PermissionCatalog {
+  allPermissions: Permission[];
+  groups: PermissionGroup[];
+  labels: Record<string, string>;
+}
+
+interface StoredPermissionCatalog extends PermissionCatalog {
+  /** Built-in permissions that existed when this catalogue was saved. */
+  knownDefaults: Permission[];
+}
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+function defaultCatalog(): PermissionCatalog {
+  return {
+    allPermissions: [...DEFAULT_ALL_PERMISSIONS],
+    groups: DEFAULT_PERMISSION_GROUPS.map((g) => ({ ...g, permissions: [...g.permissions] })),
+    labels: { ...DEFAULT_PERMISSION_LABELS },
+  };
+}
+
+/**
+ * Restores the admin's permission edits. Built-in permissions added in a later release (absent
+ * from `knownDefaults`) are merged in, while built-ins the admin deleted stay deleted.
+ */
+export function loadPermissionCatalog(): PermissionCatalog {
+  try {
+    const raw = localStorage.getItem(PERMISSION_CATALOG_KEY);
+    if (!raw) return defaultCatalog();
+    const stored = JSON.parse(raw) as Partial<StoredPermissionCatalog>;
+    if (
+      !isStringArray(stored.allPermissions) ||
+      !Array.isArray(stored.groups) ||
+      !stored.groups.every((g) => g && typeof g.label === 'string' && isStringArray(g.permissions)) ||
+      !stored.labels ||
+      typeof stored.labels !== 'object'
+    ) {
+      return defaultCatalog();
+    }
+
+    const known = new Set(isStringArray(stored.knownDefaults) ? stored.knownDefaults : []);
+    const allPermissions = [...stored.allPermissions];
+    const groups = stored.groups.map((g) => ({ label: g.label, permissions: [...g.permissions] }));
+    const labels: Record<string, string> = { ...stored.labels };
+
+    for (const key of DEFAULT_ALL_PERMISSIONS) {
+      if (known.has(key) || allPermissions.includes(key)) continue;
+      allPermissions.push(key);
+      labels[key] = labels[key] ?? DEFAULT_PERMISSION_LABELS[key] ?? key;
+      const groupLabel =
+        DEFAULT_PERMISSION_GROUPS.find((g) => g.permissions.includes(key))?.label ?? 'Other';
+      const group = groups.find((g) => g.label === groupLabel);
+      if (group) group.permissions.push(key);
+      else groups.push({ label: groupLabel, permissions: [key] });
+    }
+
+    return { allPermissions, groups, labels };
+  } catch {
+    return defaultCatalog();
+  }
+}
+
+function savePermissionCatalog(catalog: PermissionCatalog) {
+  try {
+    const stored: StoredPermissionCatalog = {
+      ...catalog,
+      knownDefaults: [...DEFAULT_ALL_PERMISSIONS],
+    };
+    localStorage.setItem(PERMISSION_CATALOG_KEY, JSON.stringify(stored));
+  } catch {
+    // Storage full or blocked: edits still apply for this session.
+  }
+}
+
 // ─── Context ───────────────────────────────────────────────────────────────────
 
 interface RolesContextValue {
@@ -312,9 +393,12 @@ export function RolesProvider({ children }: { children: React.ReactNode }) {
     }
     return DEFAULT_ROLES;
   });
-  const [allPermissions, setAllPermissions] = useState<Permission[]>(DEFAULT_ALL_PERMISSIONS);
-  const [permissionGroups, setPermissionGroups] = useState(DEFAULT_PERMISSION_GROUPS);
-  const [permissionLabels, setPermissionLabels] = useState(DEFAULT_PERMISSION_LABELS);
+  const [permissionCatalog] = useState(loadPermissionCatalog);
+  const [allPermissions, setAllPermissions] = useState<Permission[]>(
+    permissionCatalog.allPermissions,
+  );
+  const [permissionGroups, setPermissionGroups] = useState(permissionCatalog.groups);
+  const [permissionLabels, setPermissionLabels] = useState(permissionCatalog.labels);
 
   useEffect(() => {
     try {
@@ -323,6 +407,10 @@ export function RolesProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
   }, [roles]);
+
+  useEffect(() => {
+    savePermissionCatalog({ allPermissions, groups: permissionGroups, labels: permissionLabels });
+  }, [allPermissions, permissionGroups, permissionLabels]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -403,7 +491,10 @@ export function RolesProvider({ children }: { children: React.ReactNode }) {
       // Add to new group
       const existingGroupIndex = newGroups.findIndex((g) => g.label === newGroup);
       if (existingGroupIndex >= 0) {
-        newGroups[existingGroupIndex].permissions.push(key);
+        newGroups[existingGroupIndex] = {
+          ...newGroups[existingGroupIndex],
+          permissions: [...newGroups[existingGroupIndex].permissions, key],
+        };
       } else {
         newGroups.push({ label: newGroup, permissions: [key] });
       }

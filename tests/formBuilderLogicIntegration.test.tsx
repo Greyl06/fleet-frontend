@@ -490,7 +490,7 @@ describe('form builder data and logic', () => {
         <FormBuilderPage />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: /Data & Logic/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Data & Logic/ }));
 
     const options = screen.getByLabelText('Options (one per line)') as HTMLTextAreaElement;
     fireEvent.change(options, { target: { value: 'one:One\n' } });
@@ -532,7 +532,7 @@ describe('form builder data and logic', () => {
         <FormBuilderPage />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: /Data & Logic/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Data & Logic/ }));
     expect((screen.getByLabelText('Options (one per line)') as HTMLTextAreaElement).value).toBe(
       'one:One\ntwo:Two',
     );

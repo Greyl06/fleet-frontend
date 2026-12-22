@@ -118,6 +118,7 @@ export const FieldPaletteSidebar: React.FC<FieldPaletteSidebarProps> = React.mem
               label="Component sidebar view"
               idBase="field-palette"
               variant="pill"
+              size="sm"
               value={sidebarTab}
               onValueChange={setSidebarTab}
               items={[

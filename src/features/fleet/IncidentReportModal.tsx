@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { failureMessage } from '@/lib/apiWrite';
 import { cn } from '@/lib/utils';
+import type { WriteResult } from '@/features/operations/OperationsDataContext';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
 
 export interface IncidentReportInput {
@@ -29,7 +30,7 @@ interface IncidentReportModalProps {
   /** The signed-in user; the server records them as the reporter. */
   reporterName: string;
   /** Resolves true once the server has saved the report. */
-  onSubmit: (data: IncidentReportInput) => Promise<boolean>;
+  onSubmit: (data: IncidentReportInput) => Promise<WriteResult>;
 }
 
 /** Today's date in the browser's timezone, as YYYY-MM-DD for a date input. */
@@ -103,16 +104,16 @@ export function IncidentReportModal({
     setSubmitError(null);
     setSubmitting(true);
     try {
-      // On failure the parent also toasts the server's error; the form keeps its input.
-      const saved = await onSubmit({
+      // On failure the form keeps its input and shows the server's reason here.
+      const result = await onSubmit({
         incidentDate,
         reason: reason.trim(),
         damagesDescription: damagesDescription.trim(),
         preventativeAction: preventativeAction.trim(),
       });
-      if (!saved) {
+      if (!result.ok) {
         setSubmitError(
-          "The report wasn't saved. Your answers are kept — check the error message, correct the form if needed and submit again.",
+          `${result.message} Your answers are kept — correct the form if needed and submit again.`,
         );
       }
     } catch (err) {

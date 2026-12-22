@@ -254,13 +254,10 @@ export function FormBuilderLoadingSkeleton({ formKey }: { formKey: string }) {
       </div>
 
       {/* Main Studio Banner & Centered Status */}
-      <div className="relative overflow-hidden rounded-xl border border-border/80 bg-gradient-to-b from-card/80 to-muted/20 p-8 backdrop-blur-sm shadow-sm min-h-[460px] flex flex-col items-center justify-center">
+      <div className="relative overflow-hidden rounded-xl border border-border bg-card p-8 shadow-sm min-h-[460px] flex flex-col items-center justify-center">
         <div className="relative z-10 flex flex-col items-center text-center max-w-sm space-y-3.5">
-          <div className="relative flex items-center justify-center">
-            <div className="absolute -inset-2 rounded-full bg-primary/20 blur-md" />
-            <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-card border border-primary/30 shadow-lg shadow-primary/10">
-              <Loader2 className="h-7 w-7 text-primary animate-spin" />
-            </div>
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted border border-border">
+            <Loader2 className="h-7 w-7 text-primary animate-spin" aria-hidden="true" />
           </div>
 
           <div className="space-y-1">
@@ -271,11 +268,6 @@ export function FormBuilderLoadingSkeleton({ formKey }: { formKey: string }) {
               Retrieving schema definition, workflow stages, and access permissions for{' '}
               <span className="font-mono text-foreground font-medium">{formKey}</span>...
             </p>
-          </div>
-
-          {/* Indeterminate Gradient Loading Bar */}
-          <div className="w-52 h-1.5 rounded-full bg-muted overflow-hidden relative mt-2">
-            <div className="absolute inset-y-0 w-2/3 bg-gradient-to-r from-primary/40 via-primary to-primary/40 rounded-full animate-pulse" />
           </div>
         </div>
 
@@ -1106,9 +1098,7 @@ export function FormBuilderPage() {
     if (selectedId === fieldId) {
       setSelectedId('');
     }
-    toastSuccess(
-      `${removedFieldLabel ? `Field "${removedFieldLabel}"` : 'Field'} removed. Press Undo (Ctrl+Z) to restore it.`,
-    );
+    notifyUndoable(`${removedFieldLabel ? `Field "${removedFieldLabel}"` : 'Field'} removed.`);
   };
 
   const publish = async (
@@ -1470,6 +1460,32 @@ export function FormBuilderPage() {
   };
   const historyActionsRef = useRef({ undo: undoEdit, redo: redoEdit });
   historyActionsRef.current = { undo: undoEdit, redo: redoEdit };
+  const editRevisionRef = useRef(editRevision);
+  editRevisionRef.current = editRevision;
+  const canUndoRef = useRef(false);
+  canUndoRef.current = editorHistory.past.length > 0;
+
+  /**
+   * Confirms a removal with an Undo button. Call it right after the edit is applied: the button
+   * only undoes while that removal is still the latest edit, so it can never revert something else.
+   */
+  const notifyUndoable = (message: string) => {
+    const revisionAfterEdit = editRevisionRef.current + 1;
+    toastSuccess(message, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          if (editRevisionRef.current !== revisionAfterEdit || !canUndoRef.current) {
+            toastWarning(
+              "This can't be undone from here because the form changed afterwards. Use Undo in the toolbar to step back.",
+            );
+            return;
+          }
+          historyActionsRef.current.undo();
+        },
+      },
+    });
+  };
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       // A dialog owns the keyboard while it is open.
@@ -1807,7 +1823,7 @@ export function FormBuilderPage() {
     ) {
       setSelectedId('');
     }
-    toastSuccess(`Section "${sectionTitle}" removed. Press Undo (Ctrl+Z) to restore it.`);
+    notifyUndoable(`Section "${sectionTitle}" removed.`);
   };
 
   const removeSection = (id: string) => {
@@ -1967,7 +1983,7 @@ export function FormBuilderPage() {
         {previewUnavailableSources.length > 0 && (
           <div
             role="status"
-            className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs"
+            className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs"
           >
             To test these conditions, select a role and stage where their source fields are
             editable:{' '}
@@ -2384,7 +2400,7 @@ export function FormBuilderPage() {
               </span>
             </div>
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+              className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
                 versionChanges.length === 0
                   ? 'bg-muted text-muted-foreground'
                   : 'bg-primary/10 text-primary border border-primary/20'
@@ -2526,11 +2542,11 @@ export function FormBuilderPage() {
                   key={section.id}
                   id={section.id}
                   className={cn(
-                    'space-y-3 rounded-xl border p-4 transition shadow-sm hover:shadow',
+                    'space-y-3 rounded-xl border p-4 shadow-sm transition-[border-color,box-shadow,background-color] hover:shadow',
                     dragOverSectionId === section.id
                       ? 'border-primary bg-primary/[0.04] ring-2 ring-primary/40'
                       : section.styleVariant === 'shaded'
-                        ? 'border-sky-500/35 bg-sky-500/[0.06]'
+                        ? 'border-info/35 bg-info/[0.06]'
                         : section.styleVariant === 'accent'
                           ? 'border-primary/40 bg-primary/[0.04]'
                           : 'border-border bg-card',
@@ -2564,36 +2580,38 @@ export function FormBuilderPage() {
                       </span>
                       <div className="flex-1 min-w-0 space-y-1">
                         <Input
+                          aria-label={`Section ${sectionIndex + 1} title`}
                           value={section.title}
                           onChange={(e) => updateSection(section.id, { title: e.target.value })}
                           className="font-semibold bg-transparent border-transparent hover:border-input focus-visible:border-input text-base h-8 px-2 -ml-2"
                         />
                         <Input
+                          aria-label={`Section ${sectionIndex + 1} description`}
                           value={section.description ?? ''}
                           onChange={(e) =>
                             updateSection(section.id, { description: e.target.value })
                           }
                           placeholder="Add a description for this section..."
-                          className="text-xs text-muted-foreground bg-transparent border-transparent hover:border-input focus-visible:border-input h-6 px-2 -ml-2"
+                          className="text-xs text-muted-foreground bg-transparent border-transparent hover:border-input focus-visible:border-input h-8 px-2 -ml-2"
                         />
                       </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1 opacity-60 group-hover:opacity-100 transition-opacity">
+                    <div className="flex shrink-0 items-center gap-1 opacity-70 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7"
+                        className="h-8 w-8"
                         disabled={sectionIndex === 0}
                         onClick={() => moveSectionByOffset(section.id, -1)}
                         aria-label="Move section up"
                         title="Move section up"
                       >
-                        <ChevronUp className="h-3.5 w-3.5" />
+                        <ChevronUp className="h-4 w-4" aria-hidden="true" />
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7"
+                        className="h-8 w-8"
                         disabled={sectionIndex === definition.sections.length - 1}
                         onClick={() => moveSectionByOffset(section.id, 1)}
                         aria-label="Move section down"
@@ -2604,9 +2622,9 @@ export function FormBuilderPage() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                        className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
                         onClick={() => removeSection(section.id)}
-                        aria-label="Remove section"
+                        aria-label={`Remove section ${section.title || sectionIndex + 1}`}
                         title="Remove section"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -2615,19 +2633,19 @@ export function FormBuilderPage() {
                   </div>
 
                   <details className="rounded-lg border border-border p-3">
-                    <summary className="cursor-pointer text-xs font-semibold flex items-center justify-between">
+                    <summary className="cursor-pointer rounded text-xs font-semibold flex flex-wrap items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                       <span>
                         Section visibility rules
                         {(section.visibility?.conditions.length ?? section.rules?.length)
                           ? ` (${section.visibility?.conditions.length ?? section.rules?.length})`
                           : ''}
                       </span>
-                      <span className="flex items-center gap-1.5 text-[10px] font-normal text-muted-foreground">
+                      <span className="flex flex-wrap items-center gap-1.5 text-xs font-normal text-muted-foreground">
                         {section.columnSpan === 'half' && (
                           <span className="rounded bg-muted px-1.5 py-0.5">Half-width</span>
                         )}
                         {section.styleVariant === 'shaded' && (
-                          <span className="rounded bg-sky-500/15 text-sky-700 dark:text-sky-400 px-1.5 py-0.5">
+                          <span className="rounded bg-info/10 text-info px-1.5 py-0.5">
                             Shaded
                           </span>
                         )}
@@ -2637,7 +2655,7 @@ export function FormBuilderPage() {
                           </span>
                         )}
                         {section.step?.trim() && (
-                          <span className="rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-1.5 py-0.5">
+                          <span className="rounded bg-success/10 text-success px-1.5 py-0.5">
                             Step: {section.step.trim()}
                           </span>
                         )}
@@ -2648,7 +2666,7 @@ export function FormBuilderPage() {
                         <div>
                           <label
                             htmlFor={`sec-span-${section.id}`}
-                            className="mb-1 block text-[11px] font-semibold"
+                            className="mb-1 block text-xs font-semibold"
                           >
                             Panel Width
                           </label>
@@ -2669,7 +2687,7 @@ export function FormBuilderPage() {
                         <div>
                           <label
                             htmlFor={`sec-style-${section.id}`}
-                            className="mb-1 block text-[11px] font-semibold"
+                            className="mb-1 block text-xs font-semibold"
                           >
                             Panel Style
                           </label>
@@ -2691,7 +2709,7 @@ export function FormBuilderPage() {
                         <div>
                           <label
                             htmlFor={`sec-badge-${section.id}`}
-                            className="mb-1 block text-[11px] font-semibold"
+                            className="mb-1 block text-xs font-semibold"
                           >
                             Section Badge
                           </label>
@@ -2708,7 +2726,7 @@ export function FormBuilderPage() {
                         <div>
                           <label
                             htmlFor={`sec-step-${section.id}`}
-                            className="mb-1 block text-[11px] font-semibold"
+                            className="mb-1 block text-xs font-semibold"
                           >
                             Step / Tab Group
                           </label>
@@ -2789,61 +2807,73 @@ export function FormBuilderPage() {
                             e.stopPropagation();
                             selectFieldAndScroll(field.id);
                           }}
-                          className={`group flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition ${
+                          className={`group flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
                             isSelected
                               ? 'border-primary bg-primary/[0.04] ring-2 ring-primary/40 shadow-sm'
                               : 'border-border/80 bg-card hover:border-primary/40 hover:bg-muted/20'
                           }`}
                         >
-                          <GripVertical className="h-4 w-4 text-muted-foreground/50 shrink-0 cursor-grab" />
+                          <GripVertical
+                            className="h-4 w-4 text-muted-foreground/60 shrink-0 cursor-grab"
+                            aria-hidden="true"
+                          />
                           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-muted/60 text-muted-foreground">
-                            <Icon className="h-3.5 w-3.5" />
+                            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                           </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
+                          {/* The card body is a real button so keyboard users can select the field. */}
+                          <button
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              selectFieldAndScroll(field.id);
+                            }}
+                            className="flex-1 min-w-0 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                          >
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                               <span className="text-sm font-medium truncate">{field.label}</span>
                               {requirementMode(field) !== 'no' && (
-                                <span className="text-[10px] font-semibold text-destructive bg-destructive/10 px-1.5 py-0.5 rounded">
+                                <span className="text-xs font-medium text-muted-foreground bg-muted border border-border px-1.5 rounded">
                                   {requirementMode(field) === 'when'
                                     ? 'Required when…'
                                     : 'Required'}
                                 </span>
                               )}
                               {field.rules && field.rules.length > 0 && (
-                                <span className="text-[10px] font-medium text-amber-800 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded">
+                                <span className="text-xs font-medium text-warning bg-warning/10 px-1.5 rounded">
                                   {field.rules.length} {field.rules.length === 1 ? 'rule' : 'rules'}
                                 </span>
                               )}
                               {field.visibility && (
-                                <span className="text-[10px] font-medium text-amber-800 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded">
+                                <span className="text-xs font-medium text-warning bg-warning/10 px-1.5 rounded">
                                   Conditional visibility
                                 </span>
                               )}
-                            </div>
-                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                            </span>
+                            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                               <span className="font-mono text-[11px] bg-muted/50 px-1 rounded">
                                 {field.key}
                               </span>
                               {publishedFieldKeys.has(field.key) && (
                                 <span
-                                  className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400 border border-amber-500/20"
+                                  className="inline-flex items-center gap-1 rounded bg-warning/10 px-1.5 text-xs font-medium text-warning border border-warning/20"
                                   title="Published field. Removing this will schedule it for retirement upon publishing."
                                 >
-                                  <Lock className="h-2.5 w-2.5" /> Published
+                                  <Lock className="h-3 w-3" aria-hidden="true" /> Published
                                 </span>
                               )}
-                              <span>·</span>
+                              <span aria-hidden="true">·</span>
                               <span className="capitalize">{field.type.replaceAll('_', ' ')}</span>
-                              <span>·</span>
+                              <span aria-hidden="true">·</span>
                               <span className="capitalize">{field.width ?? 'half'} width</span>
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-0.5 opacity-40 group-hover:opacity-100 transition-opacity">
+                            </span>
+                          </button>
+                          <div className="flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7"
+                              className="h-8 w-8"
                               aria-label={`Move ${field.label} up`}
                               title={`Move ${field.label} up`}
                               disabled={fieldIndex === 0}
@@ -2858,7 +2888,7 @@ export function FormBuilderPage() {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7"
+                              className="h-8 w-8"
                               aria-label={`Move ${field.label} down`}
                               title={`Move ${field.label} down`}
                               disabled={fieldIndex === section.fields.length - 1}
@@ -2873,8 +2903,8 @@ export function FormBuilderPage() {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                              aria-label="Duplicate field"
+                              className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                              aria-label={`Duplicate ${field.label}`}
                               title="Duplicate field"
                               onClick={(event) => {
                                 event.stopPropagation();
@@ -2887,11 +2917,16 @@ export function FormBuilderPage() {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
                               title={
                                 publishedFieldKeys.has(field.key)
                                   ? 'Retire published field'
                                   : 'Remove field'
+                              }
+                              aria-label={
+                                publishedFieldKeys.has(field.key)
+                                  ? `Retire published field ${field.label}`
+                                  : `Remove ${field.label}`
                               }
                               onClick={(event) => {
                                 event.stopPropagation();
@@ -2921,7 +2956,7 @@ export function FormBuilderPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="w-full border-dashed hover:border-primary hover:text-primary transition text-xs h-8"
+                        className="w-full border-dashed hover:border-primary hover:text-primary transition-colors text-xs h-9"
                         onClick={() => addField('text', section.id)}
                       >
                         <Plus className="h-3.5 w-3.5 mr-1.5" />
@@ -2965,10 +3000,10 @@ export function FormBuilderPage() {
                         );
                       })()}
                       <div className="min-w-0">
-                        <h3 className="text-sm font-semibold truncate leading-none">
+                        <h2 className="text-sm font-semibold truncate leading-tight">
                           {selectedField.label}
-                        </h3>
-                        <p className="text-[10px] text-muted-foreground truncate mt-0.5 font-mono">
+                        </h2>
+                        <p className="text-xs text-muted-foreground truncate mt-0.5 font-mono">
                           {selectedField.key}
                         </p>
                       </div>
@@ -2999,11 +3034,16 @@ export function FormBuilderPage() {
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                        className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
                         title={
                           publishedFieldKeys.has(selectedField.key)
                             ? 'Retire published field'
                             : 'Delete field'
+                        }
+                        aria-label={
+                          publishedFieldKeys.has(selectedField.key)
+                            ? `Retire published field ${selectedField.label}`
+                            : `Delete ${selectedField.label}`
                         }
                         onClick={() => {
                           if (publishedFieldKeys.has(selectedField.key)) {
@@ -3033,61 +3073,47 @@ export function FormBuilderPage() {
                   </div>
 
                   {/* Sub-tabs: Settings | Logic & Data | Governance */}
-                  <div className="flex border-b border-border px-3 pt-1 shrink-0 bg-muted/5 gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setInspectorTab('settings')}
-                      className={`px-3 py-1.5 text-xs font-medium border-b-2 transition-colors ${
-                        inspectorTab === 'settings'
-                          ? 'border-primary text-primary font-semibold'
-                          : 'border-transparent text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      General
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInspectorTab('logic')}
-                      className={`px-3 py-1.5 text-xs font-medium border-b-2 transition-colors flex items-center gap-1 ${
-                        inspectorTab === 'logic'
-                          ? 'border-primary text-primary font-semibold'
-                          : 'border-transparent text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      Data & Logic
-                      {selectedRuleCount > 0 && (
-                        <span className="rounded-full bg-primary/20 text-primary text-[10px] px-1 font-semibold">
-                          {selectedRuleCount}
-                        </span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInspectorTab('governance')}
-                      className={`px-3 py-1.5 text-xs font-medium border-b-2 transition-colors ${
-                        inspectorTab === 'governance'
-                          ? 'border-primary text-primary font-semibold'
-                          : 'border-transparent text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      Governance
-                    </button>
-                  </div>
+                  <TabList
+                    label="Field property groups"
+                    idBase="field-inspector"
+                    size="sm"
+                    className="shrink-0 px-2"
+                    value={inspectorTab}
+                    onValueChange={setInspectorTab}
+                    items={[
+                      { value: 'settings', label: 'General' },
+                      {
+                        value: 'logic',
+                        label: 'Data & Logic',
+                        count: selectedRuleCount > 0 ? selectedRuleCount : undefined,
+                      },
+                      { value: 'governance', label: 'Governance' },
+                    ]}
+                  />
 
                   {/* Scrollable Form Body */}
-                  <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                  <div
+                    {...tabPanelProps('field-inspector', inspectorTab)}
+                    className="flex-1 overflow-y-auto p-4 space-y-4 focus-visible:outline-none"
+                  >
                     {inspectorTab === 'settings' && (
                       <div className="space-y-3.5">
                         <div>
-                          <label className="mb-1 block text-xs font-semibold">Label</label>
+                          <label htmlFor="field-label" className="mb-1 block text-xs font-semibold">
+                            Label
+                          </label>
                           <Input
+                            id="field-label"
                             value={selectedField.label}
                             onChange={(event) => handleFieldLabelChange(event.target.value)}
                           />
                         </div>
                         <div>
-                          <label className="mb-1 block text-xs font-semibold">Field Type</label>
+                          <label htmlFor="field-type" className="mb-1 block text-xs font-semibold">
+                            Field Type
+                          </label>
                           <Select
+                            id="field-type"
                             value={selectedField.type}
                             onChange={(event) => {
                               const type = event.target.value as FieldType;
@@ -3218,11 +3244,12 @@ export function FormBuilderPage() {
                           <button
                             type="button"
                             onClick={() => setShowAdvancedFieldKey((open) => !open)}
-                            className="flex w-full items-center justify-between py-1 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+                            className="flex min-h-8 w-full items-center justify-between rounded py-1 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             aria-expanded={showAdvancedFieldKey}
                           >
                             <span>Advanced</span>
                             <ChevronDown
+                              aria-hidden="true"
                               className={cn(
                                 'h-3.5 w-3.5 transition-transform duration-150',
                                 showAdvancedFieldKey && 'rotate-180',
@@ -3232,15 +3259,19 @@ export function FormBuilderPage() {
                           {showAdvancedFieldKey && (
                             <div className="mt-2 space-y-1.5 rounded-lg border border-border/70 bg-muted/20 p-3">
                               <div className="flex items-center justify-between">
-                                <label className="block text-xs font-semibold">Field Key</label>
+                                <label htmlFor="field-key" className="block text-xs font-semibold">
+                                  Field Key
+                                </label>
                                 {(publishedFieldKeys.has(selectedField.key) ||
                                   publishedFieldIds.has(selectedField.id)) && (
-                                  <span className="text-[10px] text-amber-800 dark:text-amber-400 flex items-center gap-0.5">
-                                    <Lock className="h-3 w-3" /> Published (Locked)
+                                  <span className="text-xs text-warning flex items-center gap-1">
+                                    <Lock className="h-3 w-3" aria-hidden="true" /> Published (Locked)
                                   </span>
                                 )}
                               </div>
                               <Input
+                                id="field-key"
+                                aria-describedby="field-key-hint"
                                 value={selectedField.key}
                                 disabled={
                                   publishedFieldKeys.has(selectedField.key) ||
@@ -3253,7 +3284,7 @@ export function FormBuilderPage() {
                                 }}
                                 className="font-mono text-xs bg-background"
                               />
-                              <p className="text-[10px] text-muted-foreground">
+                              <p id="field-key-hint" className="text-xs text-muted-foreground">
                                 {publishedFieldKeys.has(selectedField.key) ||
                                 publishedFieldIds.has(selectedField.id)
                                   ? 'Immutable to preserve historical submissions and schema integrity.'
@@ -3412,9 +3443,7 @@ export function FormBuilderPage() {
                               </div>
                             </div>
                             <div className="space-y-2">
-                              <label className="block text-xs font-semibold">
-                                Repeater Row Columns
-                              </label>
+                              <p className="block text-xs font-semibold">Repeater Row Columns</p>
                               {selectedField.rowFields?.map((rowField, index) => {
                                 const rowFieldPath = `${selectedField.key}.${rowField.key}`;
                                 const isRowPublished =
@@ -3597,7 +3626,7 @@ export function FormBuilderPage() {
                                           ))}
                                         </Select>
                                         {rowField.dataSource?.kind !== 'lov' && (
-                                          <p className="text-[10px] text-amber-800 dark:text-amber-400">
+                                          <p className="text-xs text-warning">
                                             Choose an LOV list to populate options for this column.
                                           </p>
                                         )}
@@ -3864,7 +3893,7 @@ export function FormBuilderPage() {
                                 <option value="pins">Active Project PINs</option>
                                 <option value="pin_budget_items">PIN Budget Items (BOQ)</option>
                               </Select>
-                              <p className="mt-1 text-[10px] text-muted-foreground">
+                              <p className="mt-1 text-xs text-muted-foreground">
                                 The submitted value will be the selected entity record ID.
                               </p>
                             </div>
@@ -4038,7 +4067,7 @@ export function FormBuilderPage() {
                                           </option>
                                         ))}
                                     </Select>
-                                    <p className="mt-1 text-[10px] text-muted-foreground">
+                                    <p className="mt-1 text-xs text-muted-foreground">
                                       Pending on submit; deducted only when Approved or Completed.
                                     </p>
                                   </div>
@@ -4254,7 +4283,7 @@ export function FormBuilderPage() {
                                     <div>
                                       <label
                                         htmlFor="field-autofill-attr"
-                                        className="mb-1 block text-[11px] font-semibold"
+                                        className="mb-1 block text-xs font-semibold"
                                       >
                                         Attribute / Property Key
                                       </label>
@@ -4320,7 +4349,7 @@ export function FormBuilderPage() {
                           />
                           <div>
                             <p className="font-medium text-foreground">Expose in Reports</p>
-                            <p className="text-[10px] text-muted-foreground mt-0.5">
+                            <p className="text-xs text-muted-foreground mt-0.5">
                               Allows this field to appear as a dedicated column in fleet exports and
                               BI charts.
                             </p>
@@ -4406,7 +4435,7 @@ export function FormBuilderPage() {
           updateWorkflow={updateWorkflow}
           updateStage={updateStage}
           updateTransition={updateTransition}
-          onNotify={toastSuccess}
+          onNotify={notifyUndoable}
         />
         </div>
       )}

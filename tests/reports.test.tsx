@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const principal = vi.hoisted(() => ({ role: 'system_admin', id: 'report-test' }));
 vi.mock('@/features/auth', () => ({ useAuth: () => ({ currentUser: principal }) }));
 vi.mock('@/lib/api', () => ({ apiFetch: vi.fn() }));
+vi.mock('@/components/ui/toast', () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }),
+}));
 import {
   ReportsPage,
   SearchableFormSelect,
@@ -47,7 +50,7 @@ describe('Reporting workspace', () => {
   it.each(['system_admin', 'auditor'])('shows audit reporting to %s', (role) => {
     principal.role = role;
     const html = renderToStaticMarkup(<ReportsPage />);
-    expect(html).toContain('Audit History</button>');
+    expect(html).toContain('Audit History</span></button>');
     expect(html).toContain('Loading report...');
     expect(html).toMatch(/disabled=""[^>]*>.*Export CSV/);
     expect(html).not.toContain('coming soon');
@@ -57,7 +60,7 @@ describe('Reporting workspace', () => {
     'hides organization audit tab from %s',
     (role) => {
       principal.role = role;
-      expect(renderToStaticMarkup(<ReportsPage />)).not.toContain('Audit History</button>');
+      expect(renderToStaticMarkup(<ReportsPage />)).not.toContain('Audit History</span></button>');
     },
   );
 

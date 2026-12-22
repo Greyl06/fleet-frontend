@@ -15,12 +15,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ListSkeleton } from '@/components/ui/skeleton';
+import { PageHeader } from '@/components/ui/page-header';
+import { SegmentedControl } from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
 import {
   Plus,
   Pencil,
   Trash2,
   X,
-  Check,
   Building2,
   Truck,
   Wrench,
@@ -45,9 +50,10 @@ import {
   FileText,
   BookOpen,
   ClipboardList,
+  SearchX,
 } from 'lucide-react';
 import { useToast } from '@/components/ui/toast';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogTitle } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Pagination } from '@/components/ui/pagination';
 import { parseReferenceDataCsv, serializeReferenceDataCsv } from './referenceDataCsv';
@@ -105,77 +111,54 @@ const CATEGORY_COLORS: Record<string, string> = {
 
 function StatusBadge({ active }: { active: boolean }) {
   return (
-    <Badge
-      variant={active ? 'default' : 'secondary'}
-      className={
-        active
-          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold'
-          : 'bg-muted text-muted-foreground border border-border'
-      }
-    >
-      {active ? '● Active' : '○ Inactive'}
+    <Badge variant={active ? 'success-soft' : 'neutral'}>
+      <span
+        aria-hidden="true"
+        className={cn('h-1.5 w-1.5 rounded-full', active ? 'bg-success' : 'bg-muted-foreground')}
+      />
+      {active ? 'Active' : 'Inactive'}
     </Badge>
   );
 }
 
 function ActionButtons({
+  itemName,
   onEdit,
   onDelete,
-  confirmId,
-  id,
-  onConfirm,
-  onCancel,
 }: {
+  itemName: string;
   onEdit: () => void;
   onDelete: () => void;
-  confirmId: string | null;
-  id: string;
-  onConfirm: () => void;
-  onCancel: () => void;
 }) {
   return (
-    <div className="flex items-center justify-end gap-1">
-      <button
+    <div className="flex items-center justify-end gap-0.5">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
         onClick={onEdit}
-        className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-        aria-label="Edit"
+        className="text-muted-foreground hover:text-primary hover:bg-primary/10"
+        aria-label={`Edit ${itemName}`}
         title="Edit"
       >
-        <Pencil className="h-3.5 w-3.5" />
-      </button>
-      {confirmId === id ? (
-        <>
-          <button
-            onClick={onConfirm}
-            className="p-1.5 rounded-md text-destructive hover:bg-destructive/10 transition-colors"
-            aria-label="Confirm Delete"
-            title="Confirm Delete"
-          >
-            <Check className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={onCancel}
-            className="p-1.5 rounded-md text-muted-foreground hover:bg-accent transition-colors"
-            aria-label="Cancel"
-            title="Cancel"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </>
-      ) : (
-        <button
-          onClick={onDelete}
-          className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-          aria-label="Delete"
-          title="Delete"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      )}
+        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        onClick={onDelete}
+        className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+        aria-label={`Delete ${itemName}`}
+        title="Delete"
+      >
+        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+      </Button>
     </div>
   );
 }
 
+/** Column header that sorts: a real button inside the th, with aria-sort on the th. */
 function SortableHead({
   children,
   field,
@@ -189,24 +172,30 @@ function SortableHead({
   sortDir: SortDir;
   onSort: (f: string) => void;
 }) {
-  const isActive = sortField === field;
+  const isActive = sortField === field && sortDir !== null;
   return (
     <th
-      className="h-10 px-4 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider cursor-pointer select-none hover:text-foreground transition-colors"
-      onClick={() => onSort(field)}
+      scope="col"
+      aria-sort={isActive ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+      className="h-10 px-2 text-left text-xs font-semibold text-muted-foreground whitespace-nowrap"
     >
-      <div className="flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => onSort(field)}
+        className={cn(
+          'inline-flex h-8 items-center gap-1 rounded-md px-2 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          isActive && 'text-foreground',
+        )}
+      >
         {children}
-        <span className="text-muted-foreground">
-          {isActive && sortDir === 'asc' ? (
-            <ChevronUp className="h-3 w-3" />
-          ) : isActive && sortDir === 'desc' ? (
-            <ChevronDown className="h-3 w-3" />
-          ) : (
-            <ChevronsUpDown className="h-3 w-3 opacity-40" />
-          )}
-        </span>
-      </div>
+        {isActive && sortDir === 'asc' ? (
+          <ChevronUp className="h-3 w-3" aria-hidden="true" />
+        ) : isActive && sortDir === 'desc' ? (
+          <ChevronDown className="h-3 w-3" aria-hidden="true" />
+        ) : (
+          <ChevronsUpDown className="h-3 w-3 opacity-40" aria-hidden="true" />
+        )}
+      </button>
     </th>
   );
 }
@@ -239,12 +228,40 @@ function defaultTweakForAttrs(attrs: LovAttribute[]): TweakSettings {
   };
 }
 
+/** One labelled on/off row in Table Settings. Module-level so it isn't remounted each render. */
+function ToggleRow({
+  label,
+  checked,
+  onToggle,
+}: {
+  label: string;
+  checked: boolean;
+  onToggle: () => void;
+}) {
+  const id = React.useId();
+  return (
+    <div className="flex items-center justify-between gap-3 py-2 border-b border-border/50 last:border-0">
+      <label htmlFor={id} className="text-sm text-foreground cursor-pointer">
+        {label}
+      </label>
+      <Switch id={id} checked={checked} onCheckedChange={onToggle} />
+    </div>
+  );
+}
+
+const DENSITY_OPTIONS = (['compact', 'comfortable', 'spacious'] as Density[]).map((d) => ({
+  value: d,
+  label: DENSITY_LABELS[d],
+}));
+
 function TweakPanel({
+  id,
   settings,
   onChange,
   attributes,
   onClose,
 }: {
+  id: string;
   settings: TweakSettings;
   onChange: (s: TweakSettings) => void;
   attributes: LovAttribute[];
@@ -258,73 +275,47 @@ function TweakPanel({
       attrVisibility: { ...settings.attrVisibility, [attrKey]: !settings.attrVisibility[attrKey] },
     });
 
-  const ToggleRow = ({
-    label,
-    checked,
-    onToggle,
-  }: {
-    label: string;
-    checked: boolean;
-    onToggle: () => void;
-  }) => (
-    <label className="flex items-center justify-between py-2 border-b border-border/50 last:border-0 cursor-pointer group">
-      <span className="text-sm text-foreground group-hover:text-primary transition-colors">
-        {label}
-      </span>
-      <div
-        onClick={onToggle}
-        className={`relative h-5 w-9 rounded-full transition-colors cursor-pointer ${checked ? 'bg-primary' : 'bg-muted'}`}
-      >
-        <div
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`}
-        />
-      </div>
-    </label>
-  );
-
   return (
-    <div className="w-72 bg-card border border-border rounded-xl shadow-2xl overflow-hidden animate-pop-in [--pop-origin:top_right]">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/30">
-        <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <Settings2 className="h-4 w-4 text-primary" />
-          Table Settings
-        </div>
-        <button
-          aria-label="Close"
-          onClick={onClose}
-          className="text-muted-foreground hover:text-foreground transition-colors p-0.5"
+    <section
+      id={id}
+      aria-labelledby={`${id}-title`}
+      className="w-full lg:w-72 bg-card border border-border rounded-xl shadow-lg overflow-hidden animate-pop-in [--pop-origin:top_right]"
+    >
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-muted/30">
+        <h2
+          id={`${id}-title`}
+          className="flex items-center gap-2 text-sm font-semibold text-foreground"
         >
-          <X className="h-4 w-4" />
-        </button>
+          <Settings2 className="h-4 w-4 text-primary" aria-hidden="true" />
+          Table settings
+        </h2>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close table settings"
+          onClick={onClose}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </Button>
       </div>
-      <div className="p-4 space-y-5 overflow-y-auto max-h-[calc(100vh-200px)]">
+      <div className="p-4 space-y-5 overflow-y-auto max-h-[calc(100dvh-200px)]">
         {/* Density */}
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            Row Density
-          </p>
-          <div className="grid grid-cols-3 gap-1.5 bg-muted/40 p-1 rounded-lg">
-            {(['compact', 'comfortable', 'spacious'] as Density[]).map((d) => (
-              <button
-                key={d}
-                onClick={() => onChange({ ...settings, density: d })}
-                className={`py-1.5 rounded-md text-xs font-medium transition ${
-                  settings.density === d
-                    ? 'bg-card text-foreground shadow-sm border border-border'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {DENSITY_LABELS[d]}
-              </button>
-            ))}
-          </div>
+          <h3 className="text-xs font-semibold text-muted-foreground">Row density</h3>
+          <SegmentedControl
+            label="Row density"
+            size="sm"
+            options={DENSITY_OPTIONS}
+            value={settings.density}
+            onValueChange={(d) => onChange({ ...settings, density: d })}
+          />
         </div>
 
         {/* Column Visibility */}
         <div className="space-y-1">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-            Column Visibility
-          </p>
+          <h3 className="text-xs font-semibold text-muted-foreground mb-1">Visible columns</h3>
           <ToggleRow
             label="Code / Key"
             checked={settings.showCode}
@@ -347,9 +338,7 @@ function TweakPanel({
 
         {/* Style */}
         <div className="space-y-1">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-            Table Style
-          </p>
+          <h3 className="text-xs font-semibold text-muted-foreground mb-1">Table style</h3>
           <ToggleRow
             label="Striped rows"
             checked={settings.striped}
@@ -367,14 +356,17 @@ function TweakPanel({
           />
         </div>
 
-        <button
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
           onClick={() => onChange(defaultTweakForAttrs(attributes))}
-          className="w-full text-xs text-muted-foreground hover:text-foreground border border-border rounded-lg py-2 transition-colors hover:bg-accent"
+          className="w-full text-muted-foreground"
         >
           Reset to defaults
-        </button>
+        </Button>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -387,16 +379,15 @@ function AttrCell({
   value: string | number | boolean | undefined;
   attr: LovAttribute;
 }) {
-  if (value === undefined || value === '')
-    return <span className="text-muted-foreground/50">—</span>;
+  if (value === undefined || value === '') return <span className="text-muted-foreground">—</span>;
 
   if (attr.type === 'boolean') {
-    return <span>{value ? '✓' : '✗'}</span>;
+    return <span>{value ? 'Yes' : 'No'}</span>;
   }
 
   if (attr.type === 'number') {
     return (
-      <span className="font-mono">
+      <span className="font-mono tabular-nums">
         {Number(value).toLocaleString()}
         {attr.key.includes('km') ? ' km' : ''}
       </span>
@@ -407,7 +398,7 @@ function AttrCell({
     const color = CATEGORY_COLORS[String(value)] || 'bg-muted text-muted-foreground border-border';
     return (
       <span
-        className={`inline-flex text-[11px] px-2 py-0.5 rounded-full font-semibold border capitalize ${color}`}
+        className={`inline-flex text-xs px-2 py-0.5 rounded-full font-semibold border capitalize ${color}`}
       >
         {String(value)}
       </span>
@@ -427,6 +418,8 @@ export function ReferenceDataPage() {
     getActiveItems,
     syncError,
     apiAvailable,
+    isLoading: lovLoading,
+    retrySync,
     addList,
     deleteList,
     addItem,
@@ -472,7 +465,13 @@ export function ReferenceDataPage() {
 
   const [modalMode, setModalMode] = useState<ModalMode>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<LovItem | null>(null);
+  const [isDeletingItem, setIsDeletingItem] = useState(false);
+  const [attrToDelete, setAttrToDelete] = useState<LovAttribute | null>(null);
+  const [isDeletingAttr, setIsDeletingAttr] = useState(false);
+  const [isSavingItem, setIsSavingItem] = useState(false);
+  const [isSavingList, setIsSavingList] = useState(false);
+  const [isSavingAttr, setIsSavingAttr] = useState(false);
   const [listToDelete, setListToDelete] = useState<LovList | null>(null);
   const [isDeletingList, setIsDeletingList] = useState(false);
   const [search, setSearch] = useState('');
@@ -659,7 +658,7 @@ export function ReferenceDataPage() {
   const switchTab = (code: string) => {
     setActiveTabCode(code);
     setEditingId(null);
-    setDeleteConfirmId(null);
+    setItemToDelete(null);
     setModalMode(null);
     setSortField(null);
     setSortDir(null);
@@ -712,6 +711,8 @@ export function ReferenceDataPage() {
 
   const handleItemSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingItem) return;
+    setIsSavingItem(true);
     try {
       if (editingId) {
         await updateItem(editingId, itemForm);
@@ -723,17 +724,21 @@ export function ReferenceDataPage() {
       resetItemForm();
     } catch (err) {
       failed(`"${itemForm.label}" not saved`, err);
+    } finally {
+      setIsSavingItem(false);
     }
   };
 
   const handleDeleteItem = async (item: LovItem) => {
+    setIsDeletingItem(true);
     try {
       await deleteItem(item.id);
       showToast(`"${item.label}" deleted.`);
+      setItemToDelete(null);
     } catch (err) {
       failed(`"${item.label}" not deleted`, err);
     } finally {
-      setDeleteConfirmId(null);
+      setIsDeletingItem(false);
     }
   };
 
@@ -752,11 +757,15 @@ export function ReferenceDataPage() {
         .toUpperCase()
         .replace(/[^A-Z0-9]+/g, '_')
         .replace(/(^_|_$)/g, '');
+    if (isSavingList) return;
+    setIsSavingList(true);
     try {
       await addList({ ...listForm, code });
     } catch (err) {
       failed(`List "${listForm.name}" not created`, err);
       return;
+    } finally {
+      setIsSavingList(false);
     }
     showToast(`List "${listForm.name}" created.`);
     setModalMode(null);
@@ -830,6 +839,8 @@ export function ReferenceDataPage() {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/(^_|_$)/g, '');
+    if (isSavingAttr) return;
+    setIsSavingAttr(true);
     try {
       if (editingAttrId) {
         await updateAttribute(editingAttrId, { ...attrForm, key, options: opts });
@@ -841,6 +852,8 @@ export function ReferenceDataPage() {
     } catch (err) {
       failed(`Attribute "${attrForm.label}" not saved`, err);
       return;
+    } finally {
+      setIsSavingAttr(false);
     }
     setAttrForm({
       key: '',
@@ -856,13 +869,25 @@ export function ReferenceDataPage() {
   };
 
   const handleDeleteAttribute = async (attr: LovAttribute) => {
+    setIsDeletingAttr(true);
     try {
       await deleteAttribute(attr.id);
       showToast(`Attribute "${attr.label}" removed.`);
+      setAttrToDelete(null);
+      if (editingAttrId === attr.id) setEditingAttrId(null);
     } catch (err) {
       failed(`Attribute "${attr.label}" not removed`, err);
+    } finally {
+      setIsDeletingAttr(false);
     }
   };
+
+  /** Items in the active list that hold a value for an attribute (shown in the delete confirm). */
+  const itemsUsingAttr = (attr: LovAttribute) =>
+    activeItems.filter((item) => {
+      const v = item.attrs[attr.key];
+      return v !== undefined && v !== null && v !== '';
+    }).length;
 
   // ── CSV Export ──────────────────────────────────────────────────────────
 
@@ -904,18 +929,48 @@ export function ReferenceDataPage() {
   const visibleAttrs = activeAttrs.filter((a) => tweak.attrVisibility[a.key] !== false);
   const densityClass = DENSITY_PADDING[tweak.density];
   const cellClass = `${densityClass} ${tweak.bordered ? 'border-r border-border last:border-r-0' : ''}`;
+  const isStripedRow = (i: number) => tweak.striped && i % 2 === 1;
   const rowClass = (i: number) =>
-    `${tweak.striped && i % 2 === 1 ? 'bg-muted/20' : ''} ${tweak.highlightHover ? 'hover:bg-muted/40' : ''} transition-colors`;
+    cn(
+      'group transition-colors',
+      isStripedRow(i) && 'bg-muted/20',
+      tweak.highlightHover && 'hover:bg-muted/40',
+    );
+  // The Actions column stays pinned while the table scrolls sideways. Its background must be
+  // opaque, so the stripe/hover tints are layered on as background images to match the row.
+  const stickyActionsCell = (i: number) =>
+    cn(
+      'sticky right-0 z-10 bg-card shadow-[inset_1px_0_0_hsl(var(--border))]',
+      isStripedRow(i) && 'bg-[linear-gradient(hsl(var(--muted)/0.2),hsl(var(--muted)/0.2))]',
+      tweak.highlightHover &&
+        'group-hover:bg-[linear-gradient(hsl(var(--muted)/0.4),hsl(var(--muted)/0.4))]',
+    );
+  const filtersActive = search !== '' || statusFilter !== 'all';
+  const clearFilters = () => {
+    setSearch('');
+    setStatusFilter('all');
+  };
+  const tweakPanelId = 'ref-table-settings';
+
+  const categoryOptions: Array<{ value: 'all' | 'core' | 'custom'; label: string; count: number }> =
+    [
+      { value: 'all', label: 'All', count: activeLists.length },
+      { value: 'core', label: 'Core', count: coreCount },
+      { value: 'custom', label: 'Custom', count: customCount },
+    ];
 
   return (
-    <div className="space-y-5">
-      {syncError && (
-        <p
+    <div className="space-y-6">
+      {syncError && !lovLoading && (
+        <div
           role="alert"
-          className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
         >
-          {syncError}
-        </p>
+          <p>{syncError} Showing built-in sample data; changes can&apos;t be saved.</p>
+          <Button type="button" size="sm" variant="outline" onClick={retrySync}>
+            Retry
+          </Button>
+        </div>
       )}
       {importErrors.length > 0 && (
         <section
@@ -933,218 +988,242 @@ export function ReferenceDataPage() {
           {importErrors.length > 10 && <p>And {importErrors.length - 10} more error(s).</p>}
         </section>
       )}
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/40 pb-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-primary/10 text-primary">
-              <Database className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">
-                Reference Data Hub
-              </h1>
-              <p className="text-muted-foreground text-xs sm:text-sm mt-0.5">
-                Centralized master data management for system taxonomies, dropdowns, and lookup
-                tables.
-              </p>
-            </div>
-          </div>
-        </div>
-        {!isPinTab && (
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              id="btn-manage-attrs"
-              variant="outline"
-              size="sm"
-              onClick={openManageAttributes}
-              className="gap-1.5"
-              title="Manage columns / attributes for this list"
-            >
-              <Columns className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Attributes</span>
-            </Button>
-            <Button
-              id="btn-tweak-ui"
-              variant="outline"
-              size="sm"
-              onClick={() => setShowTweak(!showTweak)}
-              className={`gap-1.5 ${showTweak ? 'border-primary text-primary bg-primary/5' : ''}`}
-            >
-              <Settings2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Customize</span>
-            </Button>
-            <Button variant="outline" size="sm" onClick={exportCSV} className="gap-1.5">
-              <Download className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Export</span>
-            </Button>
-            <input
-              ref={csvInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              onChange={importCSV}
-              aria-label="Import reference data CSV"
-            />
-            <Button
-              id="btn-import-ref"
-              variant="outline"
-              size="sm"
-              onClick={() => csvInputRef.current?.click()}
-              disabled={!apiAvailable || isImporting}
-              className="gap-1.5"
-              title={!apiAvailable ? 'Import requires the reference data API.' : 'Import CSV'}
-            >
-              <Upload className="h-3.5 w-3.5" />
-              <span>{isImporting ? 'Importing' : 'Import'}</span>
-            </Button>
-            <Button id="btn-add-ref" size="sm" onClick={openAddItem} className="gap-1.5">
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add Item</span>
-            </Button>
-          </div>
-        )}
-      </div>
+
+      <PageHeader
+        title="Reference Data Hub"
+        description="Centralized master data management for system taxonomies, dropdowns, and lookup tables."
+        icon={Database}
+        className="border-b border-border/40 pb-4"
+        actions={
+          !isPinTab && (
+            <>
+              <Button
+                id="btn-manage-attrs"
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={openManageAttributes}
+                className="gap-1.5"
+                aria-label="Manage attributes"
+                title="Manage columns / attributes for this list"
+              >
+                <Columns className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Attributes</span>
+              </Button>
+              <Button
+                id="btn-tweak-ui"
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowTweak(!showTweak)}
+                aria-label="Customize table"
+                aria-expanded={showTweak}
+                aria-controls={showTweak ? tweakPanelId : undefined}
+                className={cn('gap-1.5', showTweak && 'border-primary text-primary bg-primary/5')}
+              >
+                <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Customize</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={exportCSV}
+                className="gap-1.5"
+                aria-label="Export CSV"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Export</span>
+              </Button>
+              <input
+                ref={csvInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={importCSV}
+                aria-label="Import reference data CSV"
+                tabIndex={-1}
+              />
+              <Button
+                id="btn-import-ref"
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => csvInputRef.current?.click()}
+                disabled={!apiAvailable}
+                loading={isImporting}
+                className="gap-1.5"
+                title={!apiAvailable ? 'Import requires the reference data API.' : 'Import CSV'}
+              >
+                {!isImporting && <Upload className="h-3.5 w-3.5" aria-hidden="true" />}
+                <span>{isImporting ? 'Importing…' : 'Import'}</span>
+              </Button>
+              <Button
+                id="btn-add-ref"
+                type="button"
+                size="sm"
+                onClick={openAddItem}
+                className="gap-1.5"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Add Item</span>
+              </Button>
+            </>
+          )
+        }
+      />
 
       {/* Mobile Reference List Selector (<lg screens) */}
       <div className="lg:hidden flex flex-col gap-2 p-3 rounded-xl border border-border bg-card/60">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            Active Catalog
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label
+            htmlFor="ref-catalog-select"
+            className="text-xs font-semibold text-muted-foreground"
+          >
+            Active catalog
+          </Label>
           <div className="flex items-center gap-1.5">
             {activeList && !activeList.isSystem && !CORE_LIST_CODES.has(activeList.code) && (
               <Button
+                type="button"
                 variant="ghost"
                 size="sm"
                 onClick={() => setListToDelete(activeList)}
-                className="h-7 text-xs text-destructive hover:bg-destructive/10 gap-1 px-2"
+                className="text-destructive hover:text-destructive hover:bg-destructive/10 gap-1 px-2"
+                aria-label={`Delete catalog ${activeList.name}`}
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Delete</span>
               </Button>
             )}
             <Button
+              type="button"
               variant="ghost"
               size="sm"
               onClick={openAddList}
-              className="h-7 text-xs text-primary gap-1"
+              className="text-primary gap-1 px-2"
             >
-              <ListPlus className="h-3.5 w-3.5" />
+              <ListPlus className="h-3.5 w-3.5" aria-hidden="true" />
               New List
             </Button>
           </div>
         </div>
-        <select
+        <Select
+          id="ref-catalog-select"
           value={activeTabCode}
           onChange={(e) => switchTab(e.target.value)}
-          className="w-full h-9 px-3 rounded-lg border border-input bg-background text-sm font-medium focus:ring-1 focus:ring-primary"
+          className="w-full h-10 text-sm font-medium"
         >
           {activeLists.map((l) => (
             <option key={l.code} value={l.code}>
               {l.name} · {l.code} ({l.code === 'PROJECT_PINS' ? pinCount : getItems(l.code).length})
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
       {/* Main Two-Column Master-Detail Layout */}
-      <div className="flex gap-5 items-start">
+      <div className="flex flex-col lg:flex-row gap-5 lg:items-start">
         {/* Left Column: Reference Lists Navigator */}
         {!sidebarCollapsed && (
-          <aside className="hidden lg:flex flex-col w-72 xl:w-80 shrink-0 rounded-2xl border border-border/70 bg-card/80 backdrop-blur-xs p-3.5 space-y-3.5 shadow-xs">
+          <nav
+            aria-labelledby="ref-catalogs-heading"
+            className="hidden lg:flex flex-col w-72 xl:w-80 shrink-0 rounded-2xl border border-border/70 bg-card/80 p-3.5 space-y-3.5 shadow-sm"
+          >
             {/* Sidebar Header */}
             <div className="flex items-center justify-between pb-1 border-b border-border/40">
-              <div className="flex items-center gap-2">
-                <Layers className="h-4 w-4 text-primary" />
-                <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-                  Catalogs ({activeLists.length})
+              <h2
+                id="ref-catalogs-heading"
+                className="flex items-center gap-2 text-sm font-semibold text-foreground"
+              >
+                <Layers className="h-4 w-4 text-primary" aria-hidden="true" />
+                Catalogs{' '}
+                <span className="font-normal text-muted-foreground tabular-nums">
+                  ({activeLists.length})
                 </span>
-              </div>
+              </h2>
               <Button
+                type="button"
                 variant="ghost"
                 size="sm"
                 onClick={openAddList}
-                className="h-7 px-2 text-xs text-primary hover:text-primary hover:bg-primary/10 gap-1 rounded-md"
+                className="px-2 text-primary hover:text-primary hover:bg-primary/10 gap-1"
                 title="Create new reference data list"
               >
-                <Plus className="h-3 w-3" />
+                <Plus className="h-3 w-3" aria-hidden="true" />
                 <span>New List</span>
               </Button>
             </div>
 
             {/* List Search Bar */}
             <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
               <Input
+                type="search"
+                aria-label="Filter catalogs"
                 placeholder="Filter lists..."
                 value={listSearch}
                 onChange={(e) => setListSearch(e.target.value)}
-                className="pl-8 h-8 text-xs bg-muted/30 focus-visible:ring-1"
+                className="pl-8 pr-8 h-8 text-xs bg-muted/30"
               />
               {listSearch && (
                 <button
-                  aria-label="Clear search"
+                  type="button"
+                  aria-label="Clear catalog filter"
                   onClick={() => setListSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3 w-3" aria-hidden="true" />
                 </button>
               )}
             </div>
 
             {/* Category Filter Pills */}
-            <div className="grid grid-cols-3 gap-1 p-0.5 bg-muted/40 rounded-lg text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => setListCategory('all')}
-                className={`py-1 rounded-md transition text-[11px] font-semibold ${
-                  listCategory === 'all'
-                    ? 'bg-card text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                All ({activeLists.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setListCategory('core')}
-                className={`py-1 rounded-md transition text-[11px] font-semibold ${
-                  listCategory === 'core'
-                    ? 'bg-card text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                Core ({coreCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => setListCategory('custom')}
-                className={`py-1 rounded-md transition text-[11px] font-semibold ${
-                  listCategory === 'custom'
-                    ? 'bg-card text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                Custom ({customCount})
-              </button>
+            <div
+              role="group"
+              aria-label="Catalog type"
+              className="grid grid-cols-3 gap-1 p-0.5 bg-muted/40 rounded-lg"
+            >
+              {categoryOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={listCategory === option.value}
+                  onClick={() => setListCategory(option.value)}
+                  className={cn(
+                    'h-7 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    listCategory === option.value
+                      ? 'bg-card text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {option.label} <span className="tabular-nums">({option.count})</span>
+                </button>
+              ))}
             </div>
 
             {/* List Catalog Items (Scrollable) */}
-            <div className="space-y-1 max-h-[calc(100vh-320px)] overflow-y-auto pr-1">
+            <div className="space-y-1 max-h-[calc(100dvh-320px)] overflow-y-auto pr-1">
               {filteredLists.length === 0 ? (
                 <div className="p-6 text-center text-xs text-muted-foreground space-y-2">
-                  <p>No catalogs match "{listSearch}".</p>
+                  <p>
+                    {listSearch
+                      ? `No catalogs match "${listSearch}".`
+                      : 'No catalogs in this group.'}
+                  </p>
                   <Button
+                    type="button"
                     variant="ghost"
                     size="sm"
                     onClick={() => {
                       setListSearch('');
                       setListCategory('all');
                     }}
-                    className="h-7 text-xs"
                   >
-                    Reset Filter
+                    Clear filters
                   </Button>
                 </div>
               ) : (
@@ -1155,83 +1234,98 @@ export function ReferenceDataPage() {
                     list.code === 'PROJECT_PINS' ? pinCount : getItems(list.code).length;
                   const isDeletable = !list.isSystem && !CORE_LIST_CODES.has(list.code);
                   return (
-                    <button
-                      key={list.code}
-                      id={`ref-tab-${list.code.toLowerCase()}`}
-                      onClick={() => switchTab(list.code)}
-                      className={`w-full text-left p-2.5 rounded-xl transition flex items-start gap-2.5 border group ${
-                        isActive
-                          ? 'bg-primary/10 border-primary/40 shadow-xs'
-                          : 'bg-transparent hover:bg-muted/60 border-transparent hover:border-border/40 text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      <div
-                        className={`p-2 rounded-lg shrink-0 mt-0.5 transition-colors ${
+                    <div key={list.code} className="group relative">
+                      <button
+                        type="button"
+                        id={`ref-tab-${list.code.toLowerCase()}`}
+                        onClick={() => switchTab(list.code)}
+                        aria-current={isActive ? 'true' : undefined}
+                        className={cn(
+                          'w-full text-left p-2.5 rounded-xl transition-colors flex items-start gap-2.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          isDeletable && 'pr-10',
                           isActive
-                            ? 'bg-primary text-primary-foreground shadow-xs'
-                            : 'bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground'
-                        }`}
+                            ? 'bg-primary/10 border-primary/40'
+                            : 'bg-transparent hover:bg-muted/60 border-transparent hover:border-border/40 text-muted-foreground hover:text-foreground',
+                        )}
                       >
-                        <Icon className="h-3.5 w-3.5" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-1">
-                          <span
-                            className={`text-xs font-semibold truncate ${
-                              isActive ? 'text-foreground' : 'text-foreground/80'
-                            }`}
-                          >
-                            {list.name}
-                          </span>
-                          <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'p-2 rounded-lg shrink-0 mt-0.5 transition-colors',
+                            isActive
+                              ? 'bg-primary text-primary-foreground'
+                              : 'bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground',
+                          )}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="flex items-center justify-between gap-1">
                             <span
-                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                              className={cn(
+                                'text-xs font-semibold truncate',
+                                isActive ? 'text-foreground' : 'text-foreground/80',
+                              )}
+                            >
+                              {list.name}
+                            </span>
+                            <span
+                              className={cn(
+                                'shrink-0 text-[11px] font-bold px-1.5 py-0.5 rounded-full tabular-nums',
                                 isActive
                                   ? 'bg-primary/20 text-primary'
-                                  : 'bg-muted text-muted-foreground'
-                              }`}
+                                  : 'bg-muted text-muted-foreground',
+                              )}
                             >
+                              <span className="sr-only">, </span>
                               {count}
+                              <span className="sr-only"> items</span>
                             </span>
-                            {isDeletable && (
-                              <span
-                                role="button"
-                                tabIndex={0}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setListToDelete(list);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.stopPropagation();
-                                    setListToDelete(list);
-                                  }
-                                }}
-                                className="p-0.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/15 transition-colors cursor-pointer"
-                                title={`Delete catalog "${list.name}"`}
-                              >
-                                <Trash2 className="h-3 w-3" />
+                          </span>
+                          <span className="flex items-center gap-1.5 mt-0.5">
+                            <span className="font-mono text-[11px] text-muted-foreground truncate">
+                              {list.code}
+                            </span>
+                            {list.supportsHierarchy && (
+                              <span className="text-[11px] px-1 rounded bg-warning/10 text-warning font-medium">
+                                Tree
                               </span>
                             )}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          <span className="font-mono text-[10px] text-muted-foreground/75 uppercase tracking-wider truncate">
-                            {list.code}
                           </span>
-                          {list.supportsHierarchy && (
-                            <span className="text-[9px] px-1 py-0.5 rounded bg-amber-500/10 text-amber-800 dark:text-amber-400 font-medium">
-                              Tree
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </button>
+                        </span>
+                      </button>
+                      {isDeletable && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => setListToDelete(list)}
+                          className="absolute right-1.5 bottom-1.5 h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/15"
+                          aria-label={`Delete catalog ${list.name}`}
+                          title={`Delete catalog "${list.name}"`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
+                      )}
+                    </div>
                   );
                 })
               )}
             </div>
-          </aside>
+          </nav>
+        )}
+
+        {/* Tweak Panel: above the table on small screens, beside it on large ones */}
+        {!isPinTab && showTweak && (
+          <div className="order-first lg:order-last w-full lg:w-auto shrink-0">
+            <TweakPanel
+              id={tweakPanelId}
+              settings={tweak}
+              onChange={setTweak}
+              attributes={activeAttrs}
+              onClose={() => setShowTweak(false)}
+            />
+          </div>
         )}
 
         {/* Right Column: Active Reference Data Workspace */}
@@ -1244,258 +1338,280 @@ export function ReferenceDataPage() {
             />
           </div>
         ) : (
-          <>
-            <div className="flex-1 min-w-0 space-y-4">
-              {/* Active Catalog Overview Card */}
-              <div className="p-4 rounded-2xl border border-border/70 bg-card/60 backdrop-blur-xs space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-                      className="hidden lg:flex p-1.5 h-8 w-8 text-muted-foreground hover:text-foreground"
-                      aria-label={
-                        sidebarCollapsed
-                          ? 'Show catalog sidebar'
-                          : 'Hide catalog sidebar for wider view'
-                      }
-                      title={
-                        sidebarCollapsed
-                          ? 'Show catalog sidebar'
-                          : 'Hide catalog sidebar for wider view'
-                      }
-                    >
-                      {sidebarCollapsed ? (
-                        <PanelLeft className="h-4 w-4" />
-                      ) : (
-                        <PanelLeftClose className="h-4 w-4" />
-                      )}
-                    </Button>
-                    {activeList && (
-                      <div className="flex items-center gap-2.5">
-                        {React.createElement(LIST_ICONS[activeList.code] || Database, {
-                          className: 'h-5 w-5 text-primary',
-                        })}
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h2 className="text-lg font-bold text-foreground">{activeList.name}</h2>
-                            <Badge
-                              variant="outline"
-                              className="font-mono text-[10px] uppercase px-1.5 py-0.5"
-                            >
-                              {activeList.code}
-                            </Badge>
-                            {activeList.supportsHierarchy && (
-                              <Badge variant="secondary" className="text-[10px] px-1.5 py-0.5">
-                                Hierarchy Enabled
-                              </Badge>
-                            )}
-                          </div>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            {activeList.description ||
-                              'Master reference values configured for this catalog.'}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Quick Summary Pill Stats */}
-                  <div className="flex items-center gap-2 self-start sm:self-auto text-xs">
-                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted/50 border border-border/50">
-                      <span className="text-muted-foreground">Total:</span>
-                      <span className="font-bold text-foreground">{activeItems.length}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                      <span className="font-semibold">{activeCount} Active</span>
-                    </div>
-                    {inactiveCount > 0 && (
-                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted/60 border border-border/50 text-muted-foreground">
-                        <span className="font-medium">{inactiveCount} Inactive</span>
-                      </div>
-                    )}
-                    {activeList &&
-                      !activeList.isSystem &&
-                      !CORE_LIST_CODES.has(activeList.code) && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setListToDelete(activeList)}
-                          className="h-7 px-2.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30 gap-1 ml-1"
-                          title={`Delete catalog "${activeList.name}"`}
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          <span>Delete Catalog</span>
-                        </Button>
-                      )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Table Toolbar & In-Table Filters */}
+          <div className="flex-1 min-w-0 space-y-4">
+            {/* Active Catalog Overview Card */}
+            <div className="p-4 rounded-2xl border border-border/70 bg-card/60 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2 flex-1 max-w-md">
-                  <div className="relative flex-1">
-                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                    <Input
-                      id="ref-search"
-                      placeholder="Search code, label, or attributes..."
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      className="pl-8 h-9 text-xs"
-                    />
-                    {search && (
-                      <button
-                        aria-label="Clear search"
-                        onClick={() => setSearch('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Status Filter */}
-                  <select
-                    value={statusFilter}
-                    onChange={(e) =>
-                      setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')
+                <div className="flex items-center gap-3 min-w-0">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                    className="hidden lg:inline-flex text-muted-foreground hover:text-foreground"
+                    aria-label={
+                      sidebarCollapsed
+                        ? 'Show catalog sidebar'
+                        : 'Hide catalog sidebar for wider view'
                     }
-                    className="h-9 rounded-lg border border-input bg-card px-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary"
+                    aria-expanded={!sidebarCollapsed}
+                    title={
+                      sidebarCollapsed
+                        ? 'Show catalog sidebar'
+                        : 'Hide catalog sidebar for wider view'
+                    }
                   >
-                    <option value="all">All Statuses</option>
-                    <option value="active">Active Only</option>
-                    <option value="inactive">Inactive Only</option>
-                  </select>
+                    {sidebarCollapsed ? (
+                      <PanelLeft className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </Button>
+                  {activeList && (
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {React.createElement(LIST_ICONS[activeList.code] || Database, {
+                        className: 'h-5 w-5 shrink-0 text-primary',
+                      })}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-lg font-bold text-foreground">{activeList.name}</h2>
+                          <Badge variant="outline" className="font-mono text-[11px] px-1.5 py-0">
+                            {activeList.code}
+                          </Badge>
+                          {activeList.supportsHierarchy && (
+                            <Badge variant="secondary" className="text-[11px] px-1.5 py-0">
+                              Hierarchy enabled
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {activeList.description ||
+                            'Master reference values configured for this catalog.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {(search || statusFilter !== 'all') && (
+                {/* Quick Summary Stats */}
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                  <Badge variant="neutral" className="tabular-nums">
+                    Total: <span className="text-foreground">{activeItems.length}</span>
+                  </Badge>
+                  <Badge variant="success-soft" className="tabular-nums">
+                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />
+                    {activeCount} Active
+                  </Badge>
+                  {inactiveCount > 0 && (
+                    <Badge variant="neutral" className="tabular-nums">
+                      {inactiveCount} Inactive
+                    </Badge>
+                  )}
+                  {activeList && !activeList.isSystem && !CORE_LIST_CODES.has(activeList.code) && (
                     <Button
-                      variant="ghost"
+                      type="button"
+                      variant="outline"
                       size="sm"
-                      onClick={() => {
-                        setSearch('');
-                        setStatusFilter('all');
-                      }}
-                      className="h-7 text-xs text-primary gap-1"
+                      onClick={() => setListToDelete(activeList)}
+                      className="text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30 gap-1"
+                      title={`Delete catalog "${activeList.name}"`}
                     >
-                      <X className="h-3 w-3" />
-                      Clear Filters
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      <span>Delete Catalog</span>
                     </Button>
                   )}
-                  <span>
-                    Showing <strong>{filteredItems.length}</strong> of {activeItems.length} entries
-                  </span>
                 </div>
               </div>
+            </div>
 
-              {/* Dynamic Table */}
-              <div className="rounded-xl border border-border overflow-hidden">
-                <table className="w-full caption-bottom text-sm">
-                  <thead className="bg-muted/40 border-b border-border">
-                    <tr>
-                      {tweak.showCode && (
-                        <SortableHead
-                          field="code"
-                          sortField={sortField}
-                          sortDir={sortDir}
-                          onSort={handleSort}
-                        >
-                          Code
-                        </SortableHead>
-                      )}
-                      <SortableHead
-                        field="label"
-                        sortField={sortField}
-                        sortDir={sortDir}
-                        onSort={handleSort}
-                      >
-                        {activeList?.name === 'Vendors'
-                          ? 'Vendor Name'
-                          : activeList?.name
-                            ? `${activeList.name.replace(/s$/, '')} Name`
-                            : 'Name'}
-                      </SortableHead>
-                      {visibleAttrs.map((attr) => (
-                        <SortableHead
-                          key={attr.key}
-                          field={attr.key}
-                          sortField={sortField}
-                          sortDir={sortDir}
-                          onSort={handleSort}
-                        >
-                          {attr.label}
-                        </SortableHead>
-                      ))}
-                      {tweak.showStatus && (
-                        <th className="h-10 px-4 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                          Status
-                        </th>
-                      )}
-                      <th className="h-10 px-4 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredItems.length === 0 && (
+            {/* Table Toolbar & In-Table Filters */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2 flex-1 max-w-xl">
+                <div className="relative flex-1 min-w-[min(100%,200px)]">
+                  <Search
+                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    id="ref-search"
+                    type="search"
+                    aria-label={`Search ${activeList?.name ?? 'items'}`}
+                    placeholder="Search code, label, or attributes..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="pl-8 pr-8 h-9 text-xs"
+                  />
+                  {search && (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onClick={() => setSearch('')}
+                      className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Status Filter */}
+                <Select
+                  aria-label="Filter by status"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
+                  className="h-9 w-auto text-xs"
+                >
+                  <option value="all">All statuses</option>
+                  <option value="active">Active only</option>
+                  <option value="inactive">Inactive only</option>
+                </Select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                {filtersActive && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={clearFilters}
+                    className="text-primary gap-1"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                    Clear filters
+                  </Button>
+                )}
+                <p className="tabular-nums" aria-live="polite">
+                  Showing <strong>{filteredItems.length}</strong> of {activeItems.length} entries
+                </p>
+              </div>
+            </div>
+
+            {/* Dynamic Table. Until the server snapshot arrives the lists hold seed data, so
+                show a skeleton instead of entries that may be about to change. */}
+            {lovLoading ? (
+              <ListSkeleton rows={6} label="Loading reference data…" />
+            ) : activeItems.length === 0 ? (
+              <EmptyState
+                icon={activeList ? LIST_ICONS[activeList.code] || Database : Database}
+                title={`No entries in ${activeList?.name ?? 'this list'} yet`}
+                description="Add the first entry, or import a CSV with the same columns as Export."
+                action={
+                  <Button type="button" size="sm" onClick={openAddItem} className="gap-1.5">
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Add first entry
+                  </Button>
+                }
+              />
+            ) : filteredItems.length === 0 ? (
+              <EmptyState
+                icon={SearchX}
+                title="No entries match your filters"
+                description="Try a different search term or status."
+                action={
+                  <Button type="button" size="sm" variant="outline" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="rounded-xl border border-border overflow-hidden bg-card">
+                <div className="overflow-x-auto">
+                  <table className="w-full caption-bottom text-sm">
+                    <caption className="sr-only">
+                      {activeList?.name ?? 'Reference data'} entries. Scroll sideways to see all
+                      columns.
+                    </caption>
+                    <thead className="bg-muted/40 border-b border-border">
                       <tr>
-                        <td
-                          colSpan={
-                            2 +
-                            visibleAttrs.length +
-                            (tweak.showCode ? 1 : 0) +
-                            (tweak.showStatus ? 1 : 0)
-                          }
-                          className="text-center text-muted-foreground py-10 text-sm"
-                        >
-                          No items found.
-                        </td>
-                      </tr>
-                    )}
-                    {paginatedItems.map((item, i) => (
-                      <tr
-                        key={item.id}
-                        className={`border-b border-border last:border-0 ${rowClass(i)}`}
-                      >
                         {tweak.showCode && (
-                          <td
-                            className={`px-4 font-mono text-xs text-muted-foreground ${cellClass}`}
+                          <SortableHead
+                            field="code"
+                            sortField={sortField}
+                            sortDir={sortDir}
+                            onSort={handleSort}
                           >
-                            {item.code}
-                          </td>
+                            Code
+                          </SortableHead>
                         )}
-                        <td className={`px-4 font-medium ${cellClass}`}>{item.label}</td>
+                        <SortableHead
+                          field="label"
+                          sortField={sortField}
+                          sortDir={sortDir}
+                          onSort={handleSort}
+                        >
+                          {activeList?.name === 'Vendors'
+                            ? 'Vendor Name'
+                            : activeList?.name
+                              ? `${activeList.name.replace(/s$/, '')} Name`
+                              : 'Name'}
+                        </SortableHead>
                         {visibleAttrs.map((attr) => (
-                          <td
+                          <SortableHead
                             key={attr.key}
-                            className={`px-4 text-sm ${attr.type === 'number' ? 'font-mono' : 'text-muted-foreground'} ${cellClass}`}
+                            field={attr.key}
+                            sortField={sortField}
+                            sortDir={sortDir}
+                            onSort={handleSort}
                           >
-                            <AttrCell value={item.attrs[attr.key]} attr={attr} />
-                          </td>
+                            {attr.label}
+                          </SortableHead>
                         ))}
                         {tweak.showStatus && (
-                          <td className={`px-4 ${cellClass}`}>
-                            <StatusBadge active={item.status === 'active'} />
-                          </td>
+                          <th
+                            scope="col"
+                            className="h-10 px-4 text-left text-xs font-semibold text-muted-foreground"
+                          >
+                            Status
+                          </th>
                         )}
-                        <td className={`px-4 text-right ${cellClass}`}>
-                          <ActionButtons
-                            onEdit={() => openEditItem(item)}
-                            onDelete={() => setDeleteConfirmId(item.id)}
-                            confirmId={deleteConfirmId}
-                            id={item.id}
-                            onConfirm={() => handleDeleteItem(item)}
-                            onCancel={() => setDeleteConfirmId(null)}
-                          />
-                        </td>
+                        <th
+                          scope="col"
+                          className="sticky right-0 z-20 h-10 px-4 text-right text-xs font-semibold text-muted-foreground bg-card bg-[linear-gradient(hsl(var(--muted)/0.4),hsl(var(--muted)/0.4))] shadow-[inset_1px_0_0_hsl(var(--border))]"
+                        >
+                          Actions
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {paginatedItems.map((item, i) => (
+                        <tr
+                          key={item.id}
+                          className={cn('border-b border-border last:border-0', rowClass(i))}
+                        >
+                          {tweak.showCode && (
+                            <td
+                              className={`px-4 font-mono text-xs text-muted-foreground whitespace-nowrap ${cellClass}`}
+                            >
+                              {item.code}
+                            </td>
+                          )}
+                          <td className={`px-4 font-medium min-w-[10rem] ${cellClass}`}>
+                            {item.label}
+                          </td>
+                          {visibleAttrs.map((attr) => (
+                            <td
+                              key={attr.key}
+                              className={`px-4 text-sm ${attr.type === 'number' ? 'font-mono' : 'text-muted-foreground'} ${cellClass}`}
+                            >
+                              <AttrCell value={item.attrs[attr.key]} attr={attr} />
+                            </td>
+                          ))}
+                          {tweak.showStatus && (
+                            <td className={`px-4 ${cellClass}`}>
+                              <StatusBadge active={item.status === 'active'} />
+                            </td>
+                          )}
+                          <td className={cn('px-2 text-right', densityClass, stickyActionsCell(i))}>
+                            <ActionButtons
+                              itemName={item.label}
+                              onEdit={() => openEditItem(item)}
+                              onDelete={() => setItemToDelete(item)}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
                 <div className="border-t border-border px-3 py-1 bg-card/60">
                   <Pagination
                     currentPage={safeCurrentPage}
@@ -1510,58 +1626,37 @@ export function ReferenceDataPage() {
                   />
                 </div>
               </div>
-
-              {/* Row count summary */}
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>
-                  {totalItems} total {activeList?.name?.toLowerCase() || 'items'}
-                  {sortField && (
-                    <span className="ml-2 text-primary">
-                      • Sorted by {sortField} ({sortDir})
-                    </span>
-                  )}
-                </span>
-              </div>
-            </div>
-
-            {/* Tweak Panel */}
-            {!isPinTab && showTweak && (
-              <div className="shrink-0">
-                <TweakPanel
-                  settings={tweak}
-                  onChange={setTweak}
-                  attributes={activeAttrs}
-                  onClose={() => setShowTweak(false)}
-                />
-              </div>
             )}
-          </>
+
+            {/* Row count summary */}
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {totalItems} total {activeList?.name?.toLowerCase() || 'items'}
+              {sortField && sortDir && (
+                <span className="ml-2 text-primary">
+                  · Sorted by {sortField} ({sortDir === 'asc' ? 'A–Z' : 'Z–A'})
+                </span>
+              )}
+            </p>
+          </div>
         )}
       </div>
 
       {/* ── Item Form Modal ── */}
       <Dialog
         open={modalMode === 'item'}
-        onOpenChange={(isOpen) => !isOpen && resetItemForm()}
+        onOpenChange={(isOpen) => !isOpen && !isSavingItem && resetItemForm()}
         className="max-w-md"
-        showCloseButton={false}
+        showCloseButton={!isSavingItem}
+        closeOnEscape={!isSavingItem}
       >
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="text-lg font-bold text-foreground">
+        <div className="mb-5 pr-8">
+          <DialogTitle className="text-lg">
             {editingId ? 'Edit' : 'Add'} {activeList?.name?.replace(/s$/, '') || 'Item'}
-          </h3>
-          <button
-            aria-label="Close"
-            type="button"
-            onClick={resetItemForm}
-            className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted transition-colors"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          </DialogTitle>
         </div>
 
         <form onSubmit={handleItemSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="lov-item-code">Code</Label>
               <Input
@@ -1830,7 +1925,7 @@ export function ReferenceDataPage() {
                             attrs: { ...itemForm.attrs, [attr.key]: e.target.checked },
                           })
                         }
-                        className="rounded"
+                        className="h-4 w-4 rounded accent-primary"
                       />
                       <span className="text-sm text-muted-foreground">Enabled</span>
                     </label>
@@ -1866,7 +1961,7 @@ export function ReferenceDataPage() {
               onChange={(e) =>
                 setItemForm({ ...itemForm, status: e.target.checked ? 'active' : 'inactive' })
               }
-              className="rounded"
+              className="h-4 w-4 rounded accent-primary"
             />
             <Label htmlFor="lov-item-active" className="cursor-pointer">
               Active
@@ -1874,10 +1969,12 @@ export function ReferenceDataPage() {
           </label>
 
           <div className="flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3 pt-3 border-t border-border/50 [&>button]:w-full [&>button]:sm:w-auto [&>button]:flex-1">
-            <Button type="button" variant="outline" onClick={resetItemForm}>
+            <Button type="button" variant="outline" onClick={resetItemForm} disabled={isSavingItem}>
               Cancel
             </Button>
-            <Button type="submit">{editingId ? 'Save Changes' : 'Add Entry'}</Button>
+            <Button type="submit" loading={isSavingItem}>
+              {editingId ? 'Save Changes' : 'Add Entry'}
+            </Button>
           </div>
         </form>
       </Dialog>
@@ -1885,20 +1982,13 @@ export function ReferenceDataPage() {
       {/* ── New List Modal ── */}
       <Dialog
         open={modalMode === 'list'}
-        onOpenChange={(isOpen) => !isOpen && setModalMode(null)}
+        onOpenChange={(isOpen) => !isOpen && !isSavingList && setModalMode(null)}
         className="max-w-md"
-        showCloseButton={false}
+        showCloseButton={!isSavingList}
+        closeOnEscape={!isSavingList}
       >
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="text-lg font-bold text-foreground">Create New List</h3>
-          <button
-            aria-label="Close"
-            type="button"
-            onClick={() => setModalMode(null)}
-            className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted transition-colors"
-          >
-            <X className="h-5 w-5" />
-          </button>
+        <div className="mb-5 pr-8">
+          <DialogTitle className="text-lg">Create New List</DialogTitle>
         </div>
         <form onSubmit={handleListSubmit} className="space-y-4">
           <div className="space-y-1.5">
@@ -1939,15 +2029,22 @@ export function ReferenceDataPage() {
               type="checkbox"
               checked={listForm.supportsHierarchy}
               onChange={(e) => setListForm({ ...listForm, supportsHierarchy: e.target.checked })}
-              className="rounded"
+              className="h-4 w-4 rounded accent-primary"
             />
             <span className="text-sm text-foreground">Supports hierarchy (parent/child items)</span>
           </label>
           <div className="flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3 pt-3 border-t border-border/50 [&>button]:w-full [&>button]:sm:w-auto [&>button]:flex-1">
-            <Button type="button" variant="outline" onClick={() => setModalMode(null)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setModalMode(null)}
+              disabled={isSavingList}
+            >
               Cancel
             </Button>
-            <Button type="submit">Create List</Button>
+            <Button type="submit" loading={isSavingList}>
+              Create List
+            </Button>
           </div>
         </form>
       </Dialog>
@@ -1956,74 +2053,76 @@ export function ReferenceDataPage() {
       <Dialog
         open={modalMode === 'attributes'}
         onOpenChange={(isOpen) => !isOpen && setModalMode(null)}
-        className="max-w-lg max-h-[85vh] overflow-y-auto"
-        showCloseButton={false}
+        className="max-w-lg"
       >
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="text-lg font-bold text-foreground">Attributes — {activeList?.name}</h3>
-          <button
-            aria-label="Close"
-            type="button"
-            onClick={() => setModalMode(null)}
-            className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted transition-colors"
-          >
-            <X className="h-5 w-5" />
-          </button>
+        <div className="mb-5 pr-8">
+          <DialogTitle className="text-lg">Attributes — {activeList?.name}</DialogTitle>
         </div>
 
         {/* Existing attributes */}
         {activeAttrs.length > 0 && (
-          <div className="space-y-2 mb-5">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Current Attributes
-            </p>
+          <section aria-labelledby="ref-attrs-current" className="space-y-2 mb-5">
+            <h3 id="ref-attrs-current" className="text-sm font-semibold text-foreground">
+              Current attributes
+            </h3>
             {activeAttrs.map((attr) => (
               <div
                 key={attr.id}
-                className="flex items-center justify-between p-2.5 rounded-md bg-muted/30 border border-border text-sm"
+                className={cn(
+                  'flex items-center justify-between gap-2 p-2.5 rounded-md border text-sm',
+                  editingAttrId === attr.id
+                    ? 'border-primary/40 bg-primary/5'
+                    : 'border-border bg-muted/30',
+                )}
               >
-                <div>
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-medium text-foreground">{attr.label}</span>
-                  <span className="text-muted-foreground ml-2 text-xs font-mono">{attr.key}</span>
-                  <Badge variant="outline" className="ml-2 text-[10px]">
+                  <span className="text-muted-foreground text-xs font-mono">{attr.key}</span>
+                  <Badge variant="outline" className="text-[11px]">
                     {attr.type}
                   </Badge>
                   {attr.required && (
-                    <Badge variant="secondary" className="ml-1 text-[10px]">
+                    <Badge variant="secondary" className="text-[11px]">
                       required
                     </Badge>
                   )}
                 </div>
-                <div className="flex items-center gap-1">
-                  <button
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
                     aria-label={`Edit attribute ${attr.label}`}
                     onClick={() => openEditAttribute(attr)}
-                    className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+                    className="text-muted-foreground hover:text-primary hover:bg-primary/10"
                   >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
                   {!activeList?.isSystem && (
-                    <button
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
                       aria-label={`Delete attribute ${attr.label}`}
-                      onClick={() => handleDeleteAttribute(attr)}
-                      className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                      onClick={() => setAttrToDelete(attr)}
+                      className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
                   )}
                 </div>
               </div>
             ))}
-          </div>
+          </section>
         )}
 
         {/* Add / edit attribute form */}
-        <div className="border-t border-border pt-4">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
-            {editingAttrId ? 'Edit Attribute' : 'Add Attribute'}
-          </p>
+        <section aria-labelledby="ref-attrs-form" className="border-t border-border pt-4">
+          <h3 id="ref-attrs-form" className="text-sm font-semibold text-foreground mb-3">
+            {editingAttrId ? 'Edit attribute' : 'Add attribute'}
+          </h3>
           <form onSubmit={handleAttrSubmit} className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="attr-label">Label</Label>
                 <Input
@@ -2064,13 +2163,13 @@ export function ReferenceDataPage() {
               </div>
             )}
 
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <label className="flex items-center gap-2 cursor-pointer text-sm">
                 <input
                   type="checkbox"
                   checked={attrForm.required}
                   onChange={(e) => setAttrForm({ ...attrForm, required: e.target.checked })}
-                  className="rounded"
+                  className="h-4 w-4 rounded accent-primary"
                 />
                 Required
               </label>
@@ -2079,7 +2178,7 @@ export function ReferenceDataPage() {
                   type="checkbox"
                   checked={attrForm.showInGrid}
                   onChange={(e) => setAttrForm({ ...attrForm, showInGrid: e.target.checked })}
-                  className="rounded"
+                  className="h-4 w-4 rounded accent-primary"
                 />
                 Show in table
               </label>
@@ -2107,22 +2206,75 @@ export function ReferenceDataPage() {
                   Cancel Edit
                 </Button>
               )}
-              <Button type="submit">{editingAttrId ? 'Update Attribute' : 'Add Attribute'}</Button>
+              <Button type="submit" loading={isSavingAttr}>
+                {editingAttrId ? 'Update Attribute' : 'Add Attribute'}
+              </Button>
             </div>
           </form>
-        </div>
+        </section>
       </Dialog>
+
+      {/* ── Delete Attribute (column) Confirmation ── */}
+      <ConfirmDialog
+        open={Boolean(attrToDelete)}
+        onOpenChange={(isOpen) => !isOpen && !isDeletingAttr && setAttrToDelete(null)}
+        onConfirm={() => {
+          if (attrToDelete) void handleDeleteAttribute(attrToDelete);
+        }}
+        variant="destructive"
+        icon={Trash2}
+        title={`Delete attribute "${attrToDelete?.label ?? ''}"?`}
+        description={
+          <>
+            The <strong className="text-foreground">{attrToDelete?.label}</strong> column will be
+            removed from {activeList?.name ?? 'this list'}
+            {attrToDelete && itemsUsingAttr(attrToDelete) > 0 ? (
+              <>
+                , and the values stored on{' '}
+                <strong className="text-foreground">
+                  {itemsUsingAttr(attrToDelete)} entr
+                  {itemsUsingAttr(attrToDelete) === 1 ? 'y' : 'ies'}
+                </strong>{' '}
+                will no longer be shown or exported
+              </>
+            ) : null}
+            . Forms and imports that rely on this attribute may stop working.
+          </>
+        }
+        confirmText="Delete attribute"
+        isLoading={isDeletingAttr}
+      />
+
+      {/* ── Delete Item Confirmation ── */}
+      <ConfirmDialog
+        open={Boolean(itemToDelete)}
+        onOpenChange={(isOpen) => !isOpen && !isDeletingItem && setItemToDelete(null)}
+        onConfirm={() => {
+          if (itemToDelete) void handleDeleteItem(itemToDelete);
+        }}
+        variant="destructive"
+        icon={Trash2}
+        title={`Delete "${itemToDelete?.label ?? ''}"?`}
+        description={
+          <>
+            <span className="font-mono text-foreground">{itemToDelete?.code}</span> will be removed
+            from {activeList?.name ?? 'this list'}. Dropdowns that offered it will no longer show
+            it.
+          </>
+        }
+        confirmText="Delete entry"
+        isLoading={isDeletingItem}
+      />
 
       {/* ── Delete Catalog Confirmation Modal ── */}
       <ConfirmDialog
         open={Boolean(listToDelete)}
         onOpenChange={(isOpen) => !isOpen && !isDeletingList && setListToDelete(null)}
-        onCancel={() => setListToDelete(null)}
         onConfirm={handleDeleteListConfirm}
         variant="destructive"
         icon={Trash2}
-        title="Delete Reference Catalog"
-        confirmText={isDeletingList ? 'Deleting...' : 'Delete Catalog'}
+        title={`Delete catalog "${listToDelete?.name ?? ''}"?`}
+        confirmText="Delete Catalog"
         cancelText="Cancel"
         isLoading={isDeletingList}
       >

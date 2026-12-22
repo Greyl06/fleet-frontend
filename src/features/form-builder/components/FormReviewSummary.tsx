@@ -70,7 +70,7 @@ export function FormReviewSummary({
                 <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
                   {scalarFields.map((field) => (
                     <div key={field.id} className="min-w-0">
-                      <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <dt className="text-xs font-medium text-muted-foreground">
                         {field.label}
                       </dt>
                       <dd className="mt-0.5 break-words text-sm text-foreground">
@@ -94,7 +94,7 @@ export function FormReviewSummary({
                 );
                 return (
                   <div key={field.id} className="space-y-1.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <p className="text-xs font-medium text-muted-foreground">
                       {field.label} ({rows.length})
                     </p>
                     {rows.length === 0 ? (
@@ -110,7 +110,7 @@ export function FormReviewSummary({
                               {columns.map((rowField) => (
                                 <th
                                   key={rowField.id}
-                                  className="px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap"
+                                  className="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground whitespace-nowrap"
                                 >
                                   {rowField.label}
                                 </th>

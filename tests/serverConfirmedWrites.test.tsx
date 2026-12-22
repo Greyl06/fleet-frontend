@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NETWORK_ERROR_MESSAGE, failureMessage, readApiError, sendJson } from '../src/lib/apiWrite';
 import { IncidentReportModal } from '../src/features/fleet/IncidentReportModal';
+import type { WriteResult } from '../src/features/operations/OperationsDataContext';
 
 const apiFetchMock = vi.fn();
 
@@ -51,7 +52,7 @@ describe('server-confirmed writes (R1)', () => {
 });
 
 describe('IncidentReportModal (R2)', () => {
-  function renderModal(onSubmit: (data: unknown) => Promise<boolean>) {
+  function renderModal(onSubmit: (data: unknown) => Promise<WriteResult>) {
     render(
       <IncidentReportModal
         open
@@ -64,13 +65,15 @@ describe('IncidentReportModal (R2)', () => {
   }
 
   it('records the signed-in user as reporter instead of a free-text field', () => {
-    renderModal(async () => true);
+    renderModal(async () => ({ ok: true }));
     expect(screen.getByText('Maria Santos')).toBeTruthy();
     expect(screen.queryByPlaceholderText(/Juan Dela Cruz/)).toBeNull();
   });
 
   it('sends every field and keeps the input when the server rejects it', async () => {
-    const onSubmit = vi.fn().mockResolvedValue(false);
+    const onSubmit = vi
+      .fn()
+      .mockResolvedValue({ ok: false, message: 'Damage description is too short.' });
     renderModal(onSubmit);
 
     fireEvent.change(screen.getByLabelText(/Why the PMS was missed/i), {
@@ -98,5 +101,7 @@ describe('IncidentReportModal (R2)', () => {
     expect((screen.getByLabelText(/Observed damage/i) as HTMLTextAreaElement).value).toBe(
       'Brake pads worn',
     );
+    // The server's reason is shown inside the dialog, next to the form it refers to.
+    expect(screen.getByRole('alert').textContent).toContain('Damage description is too short.');
   });
 });

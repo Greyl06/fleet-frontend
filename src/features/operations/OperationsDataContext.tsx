@@ -17,6 +17,9 @@ export type FulfillmentStatus = 'in_maintenance' | 'work_completed' | 'vehicle_o
  * pages and the sidebar badge. They live together because a repair request on the Fleet
  * page creates a work order, and releasing a work order changes a vehicle's status.
  */
+/** Outcome of a server-confirmed write; on failure carries the reason to show beside the form. */
+export type WriteResult = { ok: true } | { ok: false; message: string };
+
 export interface OperationsData {
   vehicles: VehicleItem[];
   vehicleLoad: LoadState;
@@ -27,13 +30,13 @@ export interface OperationsData {
   retryProcurement: () => void;
   /** Vehicles due for PMS plus PRs awaiting approval, for the sidebar badge. */
   notificationCount: number;
-  logMileage: (vehicleId: string, km: number) => Promise<boolean>;
+  logMileage: (vehicleId: string, km: number) => Promise<WriteResult>;
   schedulePms: (vehicle: VehicleItem) => Promise<void>;
   /** Creates a work order, or opens the incident report first when PMS is overdue. */
   requestRepair: (vehicle: VehicleItem) => Promise<void>;
   incidentModalOpen: boolean;
   incidentVehicle: VehicleItem | null;
-  submitIncident: (data: IncidentReportInput) => Promise<boolean>;
+  submitIncident: (data: IncidentReportInput) => Promise<WriteResult>;
   closeIncident: () => void;
   approvePr: (prId: string) => Promise<void>;
   unlockWorkOrder: (workOrderId: string, prId: string) => Promise<void>;
@@ -126,7 +129,7 @@ export function OperationsDataProvider({ children }: { children: React.ReactNode
   // ── Server-confirmed writes: success is reported only after the server accepts ──
 
   const handleLogMileage = useCallback(
-    async (vehicleId: string, newKm: number) => {
+    async (vehicleId: string, newKm: number): Promise<WriteResult> => {
       let updated: VehicleItem;
       try {
         updated = await sendJson<VehicleItem>(
@@ -137,7 +140,7 @@ export function OperationsDataProvider({ children }: { children: React.ReactNode
         );
       } catch (err) {
         reportFailure('Odometer not updated', err);
-        return false;
+        return { ok: false, message: failureMessage(err) };
       }
       setVehicles((prev) => prev.map((v) => (v.id === vehicleId ? { ...v, ...updated } : v)));
       const isDue = updated.status === 'pms_due';
@@ -151,7 +154,7 @@ export function OperationsDataProvider({ children }: { children: React.ReactNode
         metadata: { previous_km: updated.currentKm, new_km: newKm },
       });
       toastSuccess(`Odometer updated to ${newKm.toLocaleString()} KM.`);
-      return true;
+      return { ok: true };
     },
     [addLog, userName, toastSuccess, reportFailure],
   );
@@ -229,9 +232,9 @@ export function OperationsDataProvider({ children }: { children: React.ReactNode
    * If the report fails, the created work order is kept and reused on retry.
    */
   const handleIncidentSubmit = useCallback(
-    async (data: IncidentReportInput) => {
+    async (data: IncidentReportInput): Promise<WriteResult> => {
       const vehicle = selectedIncidentVehicle;
-      if (!vehicle) return false;
+      if (!vehicle) return { ok: false, message: 'No vehicle is selected for this report.' };
 
       let order =
         incidentWorkOrder && incidentWorkOrder.vehicleId === vehicle.id ? incidentWorkOrder : null;
@@ -248,7 +251,7 @@ export function OperationsDataProvider({ children }: { children: React.ReactNode
           ));
         } catch (err) {
           reportFailure('Work order not created', err);
-          return false;
+          return { ok: false, message: `The work order was not created: ${failureMessage(err)}` };
         }
         const created = { ...order, vehiclePlate: vehicle.plateNumber };
         setIncidentWorkOrder(created);
@@ -273,7 +276,10 @@ export function OperationsDataProvider({ children }: { children: React.ReactNode
         toastError(
           `Work order ${order.workOrderNumber} was created, but the incident report was not saved: ${failureMessage(err)} The work order stays locked until the report is filed — correct the form and submit again.`,
         );
-        return false;
+        return {
+          ok: false,
+          message: `Work order ${order.workOrderNumber} was created, but the report was not saved: ${failureMessage(err)}`,
+        };
       }
 
       const orderId = order.id;
@@ -292,7 +298,7 @@ export function OperationsDataProvider({ children }: { children: React.ReactNode
         user: userName,
       });
       toastSuccess(`Incident report filed. Work order ${order.workOrderNumber} created.`);
-      return true;
+      return { ok: true };
     },
     [
       selectedIncidentVehicle,

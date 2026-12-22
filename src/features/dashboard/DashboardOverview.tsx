@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useRoles } from '@/features/roles/RolesContext';
 import { apiFetch } from '@/lib/api';
@@ -8,62 +9,102 @@ import {
   Shield,
   Calendar,
   AlertTriangle,
+  AlertOctagon,
   CheckCircle2,
   Clock,
   TrendingUp,
   RotateCw,
   Info,
+  ArrowRight,
 } from 'lucide-react';
 import { formatPeso } from '@/lib/format';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { ListSkeleton, Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/ui/empty-state';
+import { PAGE_ROUTES } from '@/components/layout';
+import { HUE_SOFT, TONE_SOFT, TONE_TEXT, readableHueClasses, type Tone } from '@/lib/tones';
+import { cn } from '@/lib/utils';
 
 interface StatCardProps {
   title: string;
   value: string | number;
   subtitle: string;
   icon: React.ComponentType<{ className?: string }>;
-  iconColor: string;
-  iconBg: string;
+  /** Categorical hue for the icon tile (HUE_SOFT key). */
+  hue: string;
   trend?: string;
-  trendColor?: string;
+  trendTone?: Tone;
   isLoading?: boolean;
+  /** Page the card opens; omitted when the user can't open it. */
+  href?: string;
 }
+
+const CARD_INTERACTIVE =
+  'transition-colors hover:border-primary/40 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 
 function StatCard({
   title,
   value,
   subtitle,
   icon: Icon,
-  iconColor,
-  iconBg,
   trend,
-  trendColor,
+  trendTone = 'neutral',
   isLoading,
+  href,
 }: StatCardProps) {
-  return (
-    <div className="bg-card border border-border rounded-xl p-5 hover:border-primary/30 transition-colors">
-      <div className="flex items-start justify-between mb-3">
-        <div className={`p-2.5 rounded-xl ${iconBg}`}>
-          <Icon className={`h-5 w-5 ${iconColor}`} />
-        </div>
-        {trend && !isLoading && (
-          <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${trendColor}`}>
-            {trend}
-          </span>
-        )}
+  const trendColor =
+    trendTone === 'danger'
+      ? TONE_TEXT.danger
+      : trendTone === 'warning'
+        ? TONE_TEXT.warning
+        : trendTone === 'success'
+          ? TONE_TEXT.success
+          : 'text-muted-foreground';
+  const body = (
+    <>
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <p className="flex items-center gap-1 text-sm font-medium text-muted-foreground">
+          {title}
+          {href && (
+            <ArrowRight
+              className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ease-out group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
+          )}
+        </p>
+        <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </div>
       {isLoading ? (
         <div className="space-y-2 py-1">
-          <div className="h-7 w-16 bg-muted animate-pulse rounded-md" />
-          <div className="h-4 w-28 bg-muted animate-pulse rounded-md" />
-          <div className="h-3 w-36 bg-muted/60 animate-pulse rounded-md" />
+          <Skeleton className="h-7 w-16" />
+          <Skeleton className="h-3.5 w-32 opacity-70" />
         </div>
       ) : (
         <>
-          <p className="text-2xl font-bold text-foreground mb-0.5">{value}</p>
-          <p className="text-sm font-medium text-foreground/80">{title}</p>
-          <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
+          <p className="text-2xl font-semibold tabular-nums tracking-tight text-foreground">
+            {value}
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
+            <span className="text-muted-foreground">{subtitle}</span>
+            {trend && <span className={cn('font-medium', trendColor)}>{trend}</span>}
+          </div>
         </>
       )}
+    </>
+  );
+
+  const base = 'group block bg-card border border-border rounded-xl p-5';
+  if (href && !isLoading) {
+    return (
+      <Link to={href} className={cn(base, CARD_INTERACTIVE)}>
+        {body}
+      </Link>
+    );
+  }
+  return (
+    <div className={base} aria-busy={isLoading || undefined}>
+      {body}
     </div>
   );
 }
@@ -114,8 +155,64 @@ function formatRelativeTime(dateString: string): string {
   }
 }
 
+/** Icon + tone per activity; severity wins over module so critical never looks like a warning. */
+function getActivityVisual(
+  severity: string,
+  module: string,
+): {
+  icon: React.ComponentType<{ className?: string }>;
+  className: string;
+  label?: string;
+  tone?: Tone;
+} {
+  if (severity === 'critical') {
+    return { icon: AlertOctagon, className: TONE_SOFT.danger, label: 'Critical', tone: 'danger' };
+  }
+  if (severity === 'warning') {
+    return { icon: AlertTriangle, className: TONE_SOFT.warning, label: 'Warning', tone: 'warning' };
+  }
+  if (severity === 'success') {
+    return { icon: CheckCircle2, className: TONE_SOFT.success };
+  }
+  const m = module.toLowerCase();
+  if (m.includes('fleet') || m.includes('km'))
+    return { icon: TrendingUp, className: HUE_SOFT.cyan };
+  if (m.includes('procurement') || m.includes('pr'))
+    return { icon: Shield, className: HUE_SOFT.violet };
+  if (m.includes('logistics') || m.includes('tsrf'))
+    return { icon: Clock, className: HUE_SOFT.blue };
+  return { icon: Info, className: TONE_SOFT.primary };
+}
+
+const MODULES = [
+  {
+    page: 'fleet' as const,
+    permission: 'view:fleet',
+    icon: Truck,
+    label: 'Fleet & KM Monitoring',
+    desc: 'Track vehicles and PMS schedules',
+    hue: 'blue',
+  },
+  {
+    page: 'procurement' as const,
+    permission: 'view:procurement',
+    icon: Shield,
+    label: 'PR Gatekeeper',
+    desc: 'Manage purchase requisitions',
+    hue: 'violet',
+  },
+  {
+    page: 'tsrf' as const,
+    permission: 'view:tsrf',
+    icon: Calendar,
+    label: 'TSRF Logistics',
+    desc: 'Service request & dispatch',
+    hue: 'emerald',
+  },
+];
+
 export function DashboardOverview() {
-  const { currentUser } = useAuth();
+  const { currentUser, hasPermission } = useAuth();
   const { roles } = useRoles();
   const currentRoleDef = roles.find((r) => r.key === currentUser?.role);
 
@@ -123,6 +220,7 @@ export function DashboardOverview() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
   const loadStats = useCallback(async (isManualRefresh = false) => {
     if (isManualRefresh) setIsRefreshing(true);
@@ -135,6 +233,7 @@ export function DashboardOverview() {
       const data: DashboardStatsData = await res.json();
       setStatsData(data);
       setLoadError(null);
+      setUpdatedAt(new Date());
     } catch (cause) {
       // Keep the last real figures if a refresh fails, but never show invented ones.
       setLoadError(
@@ -153,6 +252,8 @@ export function DashboardOverview() {
   }, [loadStats]);
 
   const num = (value: number | null | undefined) => value ?? 0;
+  const linkIf = (permission: string, page: keyof typeof PAGE_ROUTES) =>
+    hasPermission(permission) ? PAGE_ROUTES[page] : undefined;
 
   const stats: StatCardProps[] = [];
   if (statsData?.totalVehicles != null || isLoading) {
@@ -165,23 +266,22 @@ export function DashboardOverview() {
         value: num(statsData?.activeVehicles),
         subtitle: `${pmsApproaching} with PMS due soon`,
         icon: Truck,
-        iconColor: 'text-blue-700 dark:text-blue-300',
-        iconBg: 'bg-blue-500/10',
+        hue: 'blue',
         trend: `${num(statsData?.totalVehicles)} in fleet`,
-        trendColor: 'bg-blue-500/10 text-blue-700 dark:text-blue-300',
+        trendTone: 'info',
         isLoading,
+        href: linkIf('view:fleet', 'fleet'),
       },
       {
         title: 'PMS Alerts',
         value: pmsAlerts,
         subtitle: `${pmsDueVehicles} overdue, ${pmsApproaching} approaching`,
         icon: Wrench,
-        iconColor: 'text-amber-800 dark:text-amber-300',
-        iconBg: 'bg-amber-500/10',
-        trend: pmsAlerts > 0 ? 'Action needed' : 'All on schedule',
-        trendColor:
-          pmsAlerts > 0 ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+        hue: 'amber',
+        trend: pmsDueVehicles > 0 ? 'Overdue' : pmsAlerts > 0 ? 'Action needed' : 'All on schedule',
+        trendTone: pmsDueVehicles > 0 ? 'danger' : pmsAlerts > 0 ? 'warning' : 'success',
         isLoading,
+        href: linkIf('view:fleet', 'fleet'),
       },
     );
   }
@@ -192,11 +292,11 @@ export function DashboardOverview() {
       value: pendingPrs,
       subtitle: `${formatPeso(num(statsData?.pendingPrTotalValue))} total value`,
       icon: Shield,
-      iconColor: 'text-violet-700 dark:text-violet-300',
-      iconBg: 'bg-violet-500/10',
+      hue: 'violet',
       trend: `${pendingPrs} awaiting approval`,
-      trendColor: 'bg-violet-500/10 text-violet-700 dark:text-violet-300',
+      trendTone: pendingPrs > 0 ? 'warning' : 'neutral',
       isLoading,
+      href: linkIf('view:procurement', 'procurement'),
     });
   }
   if (statsData?.openTsrfCount != null || isLoading) {
@@ -205,71 +305,70 @@ export function DashboardOverview() {
       value: num(statsData?.openTsrfCount),
       subtitle: `${num(statsData?.dispatchedCount)} dispatched`,
       icon: Calendar,
-      iconColor: 'text-emerald-700 dark:text-emerald-300',
-      iconBg: 'bg-emerald-500/10',
+      hue: 'emerald',
       trend: 'Active requests',
-      trendColor: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+      trendTone: 'neutral',
       isLoading,
+      href: linkIf('view:tsrf', 'tsrf'),
     });
   }
 
   const recentActivity = statsData?.recentActivity ?? null;
-
-  const getActivityVisual = (severity: string, module: string) => {
-    if (severity === 'critical' || severity === 'warning') {
-      return { icon: AlertTriangle, color: 'text-amber-800 dark:text-amber-300', bg: 'bg-amber-500/10' };
-    }
-    if (severity === 'success') {
-      return { icon: CheckCircle2, color: 'text-emerald-700 dark:text-emerald-300', bg: 'bg-emerald-500/10' };
-    }
-    if (module.toLowerCase().includes('fleet') || module.toLowerCase().includes('km')) {
-      return { icon: TrendingUp, color: 'text-cyan-700 dark:text-cyan-300', bg: 'bg-cyan-500/10' };
-    }
-    if (module.toLowerCase().includes('procurement') || module.toLowerCase().includes('pr')) {
-      return { icon: Shield, color: 'text-violet-700 dark:text-violet-300', bg: 'bg-violet-500/10' };
-    }
-    if (module.toLowerCase().includes('logistics') || module.toLowerCase().includes('tsrf')) {
-      return { icon: Clock, color: 'text-blue-700 dark:text-blue-300', bg: 'bg-blue-500/10' };
-    }
-    return { icon: Info, color: 'text-primary', bg: 'bg-primary/10' };
-  };
+  const showActivitySkeleton = isLoading && hasPermission('view:audit');
+  const modules = MODULES.filter((m) => hasPermission(m.permission));
+  const updatedLabel = updatedAt?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   return (
     <div className="space-y-6">
-      {/* Welcome & Live Refresh Banner */}
-      <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent border border-primary/20 rounded-2xl p-6">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-foreground">
-              Welcome back, {currentUser?.name?.split(' ')[0] || 'User'}! 👋
-            </h1>
-            <p className="text-muted-foreground text-sm mt-1">
-              Current fleet health, spend approvals and transport requests.
-            </p>
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            {currentRoleDef && (
-              <span
-                className={`text-xs font-semibold px-3 py-1.5 rounded-full border ${currentRoleDef.color}`}
-              >
-                {currentRoleDef.label}
-              </span>
-            )}
-            <button
-              onClick={() => void loadStats(true)}
-              disabled={isRefreshing}
-              title="Refresh dashboard figures"
-              aria-label="Refresh dashboard figures"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-foreground bg-card hover:bg-muted border border-border rounded-lg transition-colors disabled:opacity-50"
-            >
-              <RotateCw
-                className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-primary' : ''}`}
-              />
-              <span>{isRefreshing ? 'Syncing...' : 'Sync'}</span>
-            </button>
-          </div>
+      {/* Page header */}
+      <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+            Fleet overview
+          </h1>
+          <p className="text-muted-foreground text-sm mt-1">
+            Current fleet health, spend approvals, and transport requests
+          </p>
         </div>
-      </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 shrink-0">
+          {currentRoleDef && (
+            <span
+              className={cn(
+                'text-xs font-medium px-2.5 py-1 rounded-md border',
+                readableHueClasses(currentRoleDef.color),
+              )}
+            >
+              {currentRoleDef.label}
+            </span>
+          )}
+          <span
+            role="status"
+            aria-live="polite"
+            className="text-xs text-muted-foreground tabular-nums"
+          >
+            {isRefreshing
+              ? 'Refreshing…'
+              : updatedLabel
+                ? `Updated ${updatedLabel}`
+                : isLoading
+                  ? 'Loading…'
+                  : ''}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void loadStats(true)}
+            loading={isRefreshing}
+            disabled={isLoading}
+            aria-label="Refresh dashboard figures"
+            className="gap-1.5"
+          >
+            {!isRefreshing && <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />}
+            Refresh
+          </Button>
+        </div>
+      </header>
 
       {loadError && (
         <div
@@ -277,119 +376,144 @@ export function DashboardOverview() {
           className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm"
         >
           <div className="flex items-start gap-2 text-destructive">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
             <span>
               {statsData
                 ? `Couldn't refresh the dashboard: ${loadError} Showing the last figures loaded.`
                 : `Couldn't load the dashboard: ${loadError}`}
             </span>
           </div>
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => void loadStats(true)}
-            disabled={isRefreshing}
-            className="inline-flex items-center justify-center gap-1.5 self-start sm:self-auto px-3 py-1.5 text-xs font-medium text-foreground bg-card hover:bg-muted border border-border rounded-lg transition-colors disabled:opacity-50"
+            loading={isRefreshing}
+            className="gap-1.5 self-start sm:self-auto"
           >
-            <RotateCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            {!isRefreshing && <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />}
             Retry
-          </button>
+          </Button>
         </div>
       )}
 
-      {/* Stats Cards */}
+      {/* KPI cards */}
       {stats.length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {stats.map((stat) => (
-            <StatCard key={stat.title} {...stat} />
-          ))}
-        </div>
+        <section aria-label="Key figures">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-4">
+            {stats.map((stat) => (
+              <StatCard key={stat.title} {...stat} />
+            ))}
+          </div>
+        </section>
       )}
 
-      {/* Recent Activity (only for roles that may read the audit log) */}
-      {recentActivity && (
-        <div className="bg-card border border-border rounded-xl p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-semibold text-foreground">Recent Operational Activity</h2>
+      {/* Recent activity (only for roles that may read the audit log) */}
+      {(recentActivity || showActivitySkeleton) && (
+        <section
+          aria-labelledby="dashboard-activity-title"
+          className="bg-card border border-border rounded-xl p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h2 id="dashboard-activity-title" className="text-base font-semibold text-foreground">
+              Recent operational activity
+            </h2>
             <span className="text-xs text-muted-foreground">Latest 10 audit entries</span>
           </div>
-          <div className="space-y-3">
-            {recentActivity.length === 0 && (
-              <p className="py-6 text-center text-sm text-muted-foreground">
-                No activity has been recorded yet.
-              </p>
-            )}
-            {recentActivity.map((item) => {
-              const visual = getActivityVisual(item.severity, item.module);
-              const VisualIcon = visual.icon;
-              return (
-                <div
-                  key={item.id}
-                  className="flex items-start gap-3 py-2 border-b border-border last:border-0"
-                >
-                  <div className={`p-1.5 rounded-lg ${visual.bg} shrink-0 mt-0.5`}>
-                    <VisualIcon className={`h-3.5 w-3.5 ${visual.color}`} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-foreground truncate">{item.description}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      By <span className="font-medium text-foreground/80">{item.userName}</span> (
-                      {item.userRole}) • {item.module}
-                    </p>
-                  </div>
-                  <span className="text-xs text-muted-foreground shrink-0">
-                    {formatRelativeTime(item.createdAt)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+          {showActivitySkeleton && !recentActivity ? (
+            <ListSkeleton rows={4} label="Loading recent activity…" />
+          ) : recentActivity && recentActivity.length === 0 ? (
+            <EmptyState
+              icon={Clock}
+              title="No activity has been recorded yet."
+              description="Actions such as logged mileage, approvals and dispatches will appear here."
+            />
+          ) : (
+            <ul className="divide-y divide-border">
+              {recentActivity?.map((item) => {
+                const visual = getActivityVisual(item.severity, item.module);
+                const VisualIcon = visual.icon;
+                return (
+                  <li key={item.id} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+                    <div
+                      className={cn('p-1.5 rounded-lg border shrink-0 mt-0.5', visual.className)}
+                    >
+                      <VisualIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {visual.label && (
+                          <Badge
+                            variant={visual.tone === 'danger' ? 'destructive-soft' : 'warning-soft'}
+                          >
+                            {visual.label}
+                          </Badge>
+                        )}
+                        <p className="text-sm text-foreground line-clamp-2 sm:line-clamp-1 min-w-0">
+                          {item.description}
+                        </p>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        By <span className="font-medium text-foreground/80">{item.userName}</span> (
+                        {item.userRole}) · {item.module}
+                      </p>
+                    </div>
+                    <time
+                      dateTime={item.createdAt}
+                      title={new Date(item.createdAt).toLocaleString()}
+                      className="text-xs text-muted-foreground shrink-0 tabular-nums"
+                    >
+                      {formatRelativeTime(item.createdAt)}
+                    </time>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       )}
 
-      {/* Quick access modules */}
-      <div className="bg-card border border-border rounded-xl p-5">
-        <h2 className="text-base font-semibold text-foreground mb-4">System Modules</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {[
-            {
-              icon: Truck,
-              label: 'Fleet & KM Monitoring',
-              desc: 'Track vehicles and PMS schedules',
-              color: 'text-blue-700 dark:text-blue-300',
-              bg: 'bg-blue-500/10',
-              border: 'border-blue-500/20',
-            },
-            {
-              icon: Shield,
-              label: 'PR Gatekeeper',
-              desc: 'Manage purchase requisitions',
-              color: 'text-violet-700 dark:text-violet-300',
-              bg: 'bg-violet-500/10',
-              border: 'border-violet-500/20',
-            },
-            {
-              icon: Calendar,
-              label: 'TSRF Logistics',
-              desc: 'Service request & dispatch',
-              color: 'text-emerald-700 dark:text-emerald-300',
-              bg: 'bg-emerald-500/10',
-              border: 'border-emerald-500/20',
-            },
-          ].map((m) => {
-            const Icon = m.icon;
-            return (
-              <div
-                key={m.label}
-                className={`p-4 rounded-xl border ${m.border} ${m.bg} cursor-default`}
-              >
-                <Icon className={`h-6 w-6 ${m.color} mb-2`} />
-                <p className="font-semibold text-foreground text-sm">{m.label}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">{m.desc}</p>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      {/* Module shortcuts */}
+      {modules.length > 0 && (
+        <section
+          aria-labelledby="dashboard-modules-title"
+          className="bg-card border border-border rounded-xl p-5"
+        >
+          <h2 id="dashboard-modules-title" className="text-base font-semibold text-foreground mb-4">
+            System modules
+          </h2>
+          <ul className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {modules.map((m) => {
+              const Icon = m.icon;
+              return (
+                <li key={m.page}>
+                  <Link
+                    to={PAGE_ROUTES[m.page]}
+                    className={cn(
+                      'group flex h-full items-start gap-3 p-4 rounded-xl border border-border bg-card',
+                      CARD_INTERACTIVE,
+                    )}
+                  >
+                    <span className="rounded-lg border border-border bg-muted/60 p-2 shrink-0 text-muted-foreground">
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1 font-medium text-foreground text-sm">
+                        {m.label}
+                        <ArrowRight
+                          className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ease-out group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                      </span>
+                      <span className="block text-xs text-muted-foreground mt-0.5">{m.desc}</span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

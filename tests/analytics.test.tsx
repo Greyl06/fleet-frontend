@@ -4,6 +4,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AnalyticsPage, type FleetTcoSummary } from '../src/features/analytics/AnalyticsPage';
 import * as api from '../src/lib/api';
 
+vi.mock('@/components/ui/toast', () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }),
+}));
+
 const mockSummary: FleetTcoSummary = {
   fleetAverageCpk: 4.25,
   totalFleetSpend: 170000,

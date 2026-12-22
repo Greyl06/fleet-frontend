@@ -20,6 +20,8 @@ export interface TabListProps<T extends string> {
   idBase: string;
   /** 'underline' for page-level sections, 'pill' for compact in-card switching. */
   variant?: 'underline' | 'pill';
+  /** 'sm' for dense panels such as inspectors and side bars. */
+  size?: 'default' | 'sm';
   className?: string;
 }
 
@@ -34,8 +36,10 @@ export function TabList<T extends string>({
   label,
   idBase,
   variant = 'underline',
+  size = 'default',
   className,
 }: TabListProps<T>) {
+  const small = size === 'sm';
   const refs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const enabled = items.filter((item) => !item.disabled);
 
@@ -97,23 +101,26 @@ export function TabList<T extends string>({
             onClick={() => onValueChange(item.value)}
             onKeyDown={(event) => onKeyDown(event, item.value)}
             className={cn(
-              'inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50',
+              small ? 'gap-1.5 text-xs' : 'gap-2 text-sm',
+              'inline-flex shrink-0 items-center whitespace-nowrap font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50',
               variant === 'underline'
                 ? cn(
-                    '-mb-px h-10 border-b-2 px-3',
+                    '-mb-px border-b-2',
+                    small ? 'h-8 px-2' : 'h-10 px-3',
                     selected
                       ? 'border-primary text-foreground'
                       : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border',
                   )
                 : cn(
-                    'h-8 rounded-md px-3',
+                    'rounded-md',
+                    small ? 'h-7 px-2' : 'h-8 px-3',
                     selected
                       ? 'bg-card text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground',
                   ),
             )}
           >
-            {Icon && <Icon className="h-4 w-4" aria-hidden="true" />}
+            {Icon && <Icon className={small ? 'h-3.5 w-3.5' : 'h-4 w-4'} aria-hidden="true" />}
             <span>{item.label}</span>
             {item.count !== undefined && (
               <span

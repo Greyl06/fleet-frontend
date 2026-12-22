@@ -437,7 +437,7 @@ describe('dynamic form & workflow capabilities', () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: /Data & Logic/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Data & Logic/ }));
     fireEvent.click(screen.getByRole('button', { name: /Add LOV Field/ }));
 
     const lovSelect = screen.getByLabelText('Repeater field 2 LOV list') as HTMLSelectElement;

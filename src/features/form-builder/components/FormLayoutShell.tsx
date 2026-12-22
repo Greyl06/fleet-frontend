@@ -61,11 +61,11 @@ function StepErrorList({ errors }: { errors: StepError[] }) {
 function StatusDot({ errorCount, done }: { errorCount: number; done: boolean }) {
   if (errorCount > 0)
     return (
-      <span className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[10px] font-bold text-destructive-foreground">
+      <span className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-xs font-bold text-destructive-foreground">
         {errorCount}
       </span>
     );
-  if (done) return <Check className="ml-1.5 h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />;
+  if (done) return <Check className="ml-1.5 h-3.5 w-3.5 text-success" />;
   return null;
 }
 
@@ -91,6 +91,10 @@ function WizardLayout({
   const [blockedStep, setBlockedStep] = useState<number | null>(null);
   const [flagErrors, setFlagErrors] = useState(false);
   const lastFailedSubmit = useRef(failedSubmitCount);
+  // Back/Next/step clicks move focus to the new step's heading so keyboard and screen-reader
+  // users land at the top of the step instead of on a button that may no longer exist.
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusStepOnChange = useRef(false);
 
   const activeIndex = Math.min(active, Math.max(totalSteps - 1, 0));
   const isReview = hasReview && activeIndex === steps.length;
@@ -98,10 +102,17 @@ function WizardLayout({
   const labels = [...steps.map((step) => step.title), ...(hasReview ? ['Review & Submit'] : [])];
 
   const goTo = (index: number) => {
+    focusStepOnChange.current = true;
     setActive(index);
     setBlockedStep(null);
     scrollIntoViewSafe(containerRef.current);
   };
+
+  useEffect(() => {
+    if (!focusStepOnChange.current) return;
+    focusStepOnChange.current = false;
+    stepHeadingRef.current?.focus({ preventScroll: true });
+  }, [activeIndex]);
 
   const firstErrorStep = stepErrors.findIndex((errors) => errors.length > 0);
 
@@ -209,6 +220,10 @@ function WizardLayout({
         </nav>
       )}
 
+      <h2 ref={stepHeadingRef} tabIndex={-1} className="sr-only">
+        Step {activeIndex + 1} of {totalSteps}: {labels[activeIndex]}
+      </h2>
+
       {blockedStep === activeIndex && !isReview && (
         <StepErrorList errors={stepErrors[activeIndex] ?? []} />
       )}
@@ -216,7 +231,7 @@ function WizardLayout({
       {isReview ? (
         <div className="space-y-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <ClipboardCheck className="h-4 w-4 text-primary" />
+            <ClipboardCheck className="h-4 w-4 text-primary" aria-hidden="true" />
             Review your request before submitting
           </div>
           {renderReview(steps, goTo)}
@@ -307,7 +322,7 @@ function TabsLayout({
               aria-selected={selected}
               aria-controls={`${step.id}-panel`}
               onClick={() => setActive(index)}
-              className={`flex shrink-0 items-center rounded-xl px-3.5 py-2 text-sm font-medium transition ${
+              className={`flex shrink-0 items-center rounded-xl px-3.5 py-2 text-sm font-medium transition-colors ${
                 selected
                   ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
@@ -391,7 +406,7 @@ function AccordionLayout({
                   <span
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
                       complete && visited.has(index)
-                        ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                        ? 'border-success/50 bg-success/10 text-success'
                         : showErrors && !complete
                           ? 'border-destructive bg-destructive/10 text-destructive'
                           : 'border-border bg-background text-muted-foreground'
@@ -407,7 +422,7 @@ function AccordionLayout({
                   <span
                     className={`text-[11px] ${
                       complete
-                        ? 'text-emerald-700 dark:text-emerald-400'
+                        ? 'text-success'
                         : showErrors
                           ? 'text-destructive'
                           : 'text-muted-foreground'
