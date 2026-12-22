@@ -65,7 +65,7 @@ self.addEventListener('fetch', (event) => {
         if (cached) return cached;
         const shell = (await caches.match('/driver')) || (await caches.match('/'));
         if (shell) return shell;
-        return new Response('Offline - Hulma Fleet Management System', {
+        return new Response('Offline - Fleet Hub', {
           status: 200,
           statusText: 'OK',
           headers: { 'Content-Type': 'text/plain' },

@@ -1,6 +1,6 @@
 {
-  "name": "Hulma Fleet Logistics - Driver Quick-Log",
-  "short_name": "Hulma Driver",
+  "name": "Fleet Hub - Driver Quick-Log",
+  "short_name": "Fleet Hub",
   "description": "In-cab mobile driver quick-log interface with offline trip completion and real-time odometer sync.",
   "start_url": "/driver",
   "scope": "/",

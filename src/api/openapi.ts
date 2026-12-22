@@ -641,7 +641,7 @@ export function generateOpenApiSpec(): object {
     openapi: '3.0.0',
     info: {
       version: '1.0.0',
-      title: 'Hulma Fleet Logistics & Maintenance Management API',
+      title: 'Fleet Hub API',
       description: 'Unified Fleet, PMS, PR gating, and TSRF Logistics REST API',
     },
     servers: [{ url: '/api' }],
