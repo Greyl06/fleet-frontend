@@ -9,20 +9,34 @@ import {
   Car,
   Send,
   Navigation,
-  X,
   History,
   Trash2,
   ArrowRight,
+  Delete,
+  SearchX,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/ui/page-header';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ListSkeleton } from '@/components/ui/skeleton';
+import {
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/AuthContext';
 import { apiFetch } from '@/lib/api';
 import { isRetryableStatus, useOfflineQueue } from '@/lib/offlineQueue';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { TONE_SOFT } from '@/lib/tones';
+import { cn } from '@/lib/utils';
 import type { VehicleItem } from '@/features/fleet/VehicleRegistryTable';
 
 export interface AssignedTrip {
@@ -39,6 +53,22 @@ export interface AssignedTrip {
   status: string;
   isFlaggedAfterCutoff?: boolean;
 }
+
+/** A reading this far above the current odometer is more likely a typo than a trip: confirm it. */
+const LARGE_JUMP_KM = 1500;
+/** Longest odometer the keypad accepts (9,999,999 km). */
+const MAX_DIGITS = 7;
+const QUICK_ADD_KM = [5, 10, 25, 50, 100];
+
+const KEYPAD_KEY =
+  'h-14 rounded-2xl text-xl font-bold tabular-nums shadow-xs bg-card hover:bg-muted/60 active:bg-primary/15';
+
+const VEHICLE_STATUS_BADGE: Record<string, 'success-soft' | 'destructive-soft' | 'outline'> = {
+  active: 'success-soft',
+  pms_due: 'destructive-soft',
+};
+
+type QueueItem = ReturnType<typeof useOfflineQueue>['queue'][number];
 
 export function DriverQuickLogPage() {
   const { currentUser } = useAuth();
@@ -60,23 +90,32 @@ export function DriverQuickLogPage() {
   const [vehicleSearch, setVehicleSearch] = useState<string>('');
   const [trips, setTrips] = useState<AssignedTrip[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  // A failed request must never look like "no vehicles" / "no trips".
+  const [vehiclesError, setVehiclesError] = useState<string | null>(null);
+  const [tripsError, setTripsError] = useState<string | null>(null);
 
-  // Odometer editing state
-  const [odometerInput, setOdometerInput] = useState<number>(0);
+  // Odometer entry: empty until the driver types; the current reading is only a reference.
+  const [odometerEntry, setOdometerEntry] = useState<string>('');
+  const [odometerError, setOdometerError] = useState<string | null>(null);
+  const [confirmLargeJump, setConfirmLargeJump] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [showQueueDrawer, setShowQueueDrawer] = useState<boolean>(false);
   const [confirmClearQueue, setConfirmClearQueue] = useState<boolean>(false);
+  const [queueItemToRemove, setQueueItemToRemove] = useState<QueueItem | null>(null);
   const [recentLogs, setRecentLogs] = useState<
     Array<{ id: string; plateNumber: string; km: number; time: string; offline: boolean }>
   >([]);
 
   // Trip completion modal state
   const [tripToComplete, setTripToComplete] = useState<AssignedTrip | null>(null);
-  const [tripEndingKm, setTripEndingKm] = useState<number>(0);
+  const [tripEndingKm, setTripEndingKm] = useState<string>('');
+  const [tripError, setTripError] = useState<string | null>(null);
 
   // Load vehicles & assigned trips
   const loadDriverData = useCallback(async () => {
     setLoading(true);
+    setVehiclesError(null);
+    setTripsError(null);
     try {
       const [vRes, tRes] = await Promise.all([
         apiFetch('/api/vehicles').catch(() => null),
@@ -95,9 +134,14 @@ export function DriverQuickLogPage() {
           : [];
         const initial = mine.length === 1 ? mine[0] : vData.length === 1 ? vData[0] : null;
         if (initial) {
-          setSelectedVehicleId(initial.id);
-          setOdometerInput(initial.currentKm);
+          setSelectedVehicleId((prev) => prev || initial.id);
         }
+      } else {
+        setVehiclesError(
+          vRes
+            ? `The server couldn't load vehicles (HTTP ${vRes.status}).`
+            : "Couldn't reach the server to load vehicles.",
+        );
       }
 
       if (tRes && tRes.ok) {
@@ -107,9 +151,16 @@ export function DriverQuickLogPage() {
           ['dispatched', 'in_progress', 'approved', 'dept_approved'].includes(t.status),
         );
         setTrips(active);
+      } else {
+        setTripsError(
+          tRes
+            ? `The server couldn't load trips (HTTP ${tRes.status}).`
+            : "Couldn't reach the server to load trips.",
+        );
       }
     } catch {
-      // In offline conditions, data can remain empty or use cached state
+      setVehiclesError((prev) => prev ?? 'The vehicle list could not be read.');
+      setTripsError((prev) => prev ?? 'The trip list could not be read.');
     } finally {
       setLoading(false);
     }
@@ -125,10 +176,11 @@ export function DriverQuickLogPage() {
     [vehicles, selectedVehicleId],
   );
 
-  // When selected vehicle changes, sync the odometer input
+  // Switching vehicles starts a fresh entry; the new vehicle's reading becomes the reference.
   const handleSelectVehicle = (vehicle: VehicleItem) => {
     setSelectedVehicleId(vehicle.id);
-    setOdometerInput(vehicle.currentKm);
+    setOdometerEntry('');
+    setOdometerError(null);
   };
 
   // Filter vehicles by search
@@ -155,66 +207,76 @@ export function DriverQuickLogPage() {
     );
   }, [trips, selectedVehicle]);
 
+  // Entered reading (null while empty) and the value the PMS preview is based on.
+  const hasEntry = odometerEntry !== '';
+  const enteredKm = hasEntry ? Number(odometerEntry) : null;
+  const baseKm = selectedVehicle?.currentKm ?? 0;
+  const previewKm = enteredKm ?? baseKm;
+
   // Differential and PMS metrics
-  const kmDelta = selectedVehicle ? odometerInput - selectedVehicle.currentKm : 0;
-  const kmSinceLastPms = selectedVehicle ? odometerInput - (selectedVehicle.lastPmsKm || 0) : 0;
+  const kmDelta = selectedVehicle && enteredKm !== null ? enteredKm - selectedVehicle.currentKm : 0;
+  const kmSinceLastPms = selectedVehicle ? previewKm - (selectedVehicle.lastPmsKm || 0) : 0;
   const pmsThreshold = selectedVehicle?.pmsIntervalKm || 5000;
   const pmsProgressPct = Math.min(100, Math.max(0, (kmSinceLastPms / pmsThreshold) * 100));
   const isPmsDue = kmSinceLastPms >= pmsThreshold;
+  const canSubmit =
+    !!selectedVehicle && enteredKm !== null && enteredKm !== selectedVehicle.currentKm;
 
-  // Keypad & increment helpers
+  const updateEntry = (next: string) => {
+    setOdometerEntry(next);
+    setOdometerError(null);
+  };
+
+  // Quick-add is relative to the current reading when nothing has been typed yet.
   const handleAddKm = (delta: number) => {
-    setOdometerInput((prev) => Math.max(0, prev + delta));
+    const from = enteredKm ?? baseKm;
+    updateEntry(String(Math.max(0, from + delta)));
   };
 
   const handleKeypadDigit = (digit: string) => {
-    const currentStr = String(odometerInput);
-    if (currentStr === '0') {
-      setOdometerInput(Number(digit));
-    } else {
-      const nextStr = `${currentStr}${digit}`;
-      if (nextStr.length <= 7) {
-        setOdometerInput(Number(nextStr));
-      }
+    if (odometerEntry === '' || odometerEntry === '0') {
+      updateEntry(digit);
+      return;
     }
+    if (odometerEntry.length < MAX_DIGITS) updateEntry(`${odometerEntry}${digit}`);
   };
 
   const handleKeypadBackspace = () => {
-    const currentStr = String(odometerInput);
-    if (currentStr.length <= 1) {
-      setOdometerInput(0);
-    } else {
-      setOdometerInput(Number(currentStr.slice(0, -1)));
-    }
+    updateEntry(odometerEntry.slice(0, -1));
   };
 
   const handleKeypadClear = () => {
-    if (selectedVehicle) {
-      setOdometerInput(selectedVehicle.currentKm);
-    } else {
-      setOdometerInput(0);
+    updateEntry('');
+  };
+
+  // Validate, then ask before logging an implausibly large jump.
+  const handleRequestSubmit = () => {
+    if (!selectedVehicle) {
+      setOdometerError('Select a vehicle first.');
+      return;
     }
+    if (enteredKm === null || enteredKm <= 0) {
+      setOdometerError('Enter the reading shown on the dashboard odometer.');
+      return;
+    }
+    if (enteredKm < selectedVehicle.currentKm) {
+      // The server refuses readings below the current odometer; corrections go through fleet admin.
+      setOdometerError(
+        `${enteredKm.toLocaleString()} KM is lower than the current odometer (${selectedVehicle.currentKm.toLocaleString()} KM). Check the number; if the recorded odometer is wrong, ask fleet admin to correct it.`,
+      );
+      return;
+    }
+    if (enteredKm - selectedVehicle.currentKm > LARGE_JUMP_KM) {
+      setConfirmLargeJump(true);
+      return;
+    }
+    void handleSubmitMileage();
   };
 
   // Save / Log Mileage Handler (with automatic offline fallback)
   const handleSubmitMileage = async () => {
-    if (!selectedVehicle) {
-      toastError('Please select a vehicle first.');
-      return;
-    }
-
-    if (odometerInput <= 0) {
-      toastError('Please enter a valid odometer reading greater than 0.');
-      return;
-    }
-
-    if (odometerInput < selectedVehicle.currentKm) {
-      // The server refuses readings below the current odometer; corrections go through fleet admin.
-      toastError(
-        `The reading (${odometerInput.toLocaleString()} KM) is lower than the current odometer (${selectedVehicle.currentKm.toLocaleString()} KM). Check the number; if the recorded odometer is wrong, ask fleet admin to correct it.`,
-      );
-      return;
-    }
+    if (!selectedVehicle || enteredKm === null) return;
+    const odometerInput = enteredKm;
 
     setIsSubmitting(true);
 
@@ -242,6 +304,7 @@ export function DriverQuickLogPage() {
           const message = errData.message || errData.error || `Server error (${res.status})`;
           if (!isRetryableStatus(res.status)) {
             // Refused, not a connectivity problem: queueing would retry it forever.
+            setOdometerError(`Reading not saved: ${message}`);
             toastError(`Reading not saved: ${message}`);
             return;
           }
@@ -255,6 +318,7 @@ export function DriverQuickLogPage() {
         );
 
         setRecentLogs((prev) => [logEntry, ...prev.slice(0, 4)]);
+        setOdometerEntry('');
         toastSuccess(`Odometer updated to ${odometerInput.toLocaleString()} KM (Live Synced).`);
       } catch {
         // Unreachable or temporary server error: keep the reading and retry later.
@@ -265,6 +329,7 @@ export function DriverQuickLogPage() {
         setVehicles((prev) =>
           prev.map((v) => (v.id === selectedVehicle.id ? { ...v, currentKm: odometerInput } : v)),
         );
+        setOdometerEntry('');
         toastWarning(
           `Couldn't reach the server. Reading queued on this device (${odometerInput.toLocaleString()} KM) and will sync automatically.`,
         );
@@ -279,6 +344,7 @@ export function DriverQuickLogPage() {
       setVehicles((prev) =>
         prev.map((v) => (v.id === selectedVehicle.id ? { ...v, currentKm: odometerInput } : v)),
       );
+      setOdometerEntry('');
       setIsSubmitting(false);
       toastSuccess(
         `Odometer queued locally (${odometerInput.toLocaleString()} KM). Auto-sync pending.`,
@@ -286,22 +352,37 @@ export function DriverQuickLogPage() {
     }
   };
 
+  const openCompleteTrip = (trip: AssignedTrip) => {
+    setTripToComplete(trip);
+    // Carry over a reading the driver already typed; never pre-fill a guess.
+    setTripEndingKm(odometerEntry);
+    setTripError(null);
+  };
+
+  const closeCompleteTrip = () => {
+    if (isSubmitting) return;
+    setTripToComplete(null);
+    setTripError(null);
+  };
+
   // Complete Trip Handler
   const handleConfirmCompleteTrip = async () => {
     if (!tripToComplete) return;
+    const endingKm = Number(tripEndingKm);
 
-    if (tripEndingKm <= 0) {
-      toastError('Please enter a valid ending odometer reading.');
+    if (tripEndingKm.trim() === '' || !Number.isFinite(endingKm) || endingKm <= 0) {
+      setTripError('Enter the ending odometer reading.');
       return;
     }
 
-    if (selectedVehicle && tripEndingKm < selectedVehicle.currentKm) {
-      toastError(
-        `Ending KM (${tripEndingKm.toLocaleString()}) can't be lower than the vehicle's current odometer (${selectedVehicle.currentKm.toLocaleString()} KM).`,
+    if (selectedVehicle && endingKm < selectedVehicle.currentKm) {
+      setTripError(
+        `Ending KM (${endingKm.toLocaleString()}) can't be lower than the vehicle's current odometer (${selectedVehicle.currentKm.toLocaleString()} KM).`,
       );
       return;
     }
 
+    setTripError(null);
     setIsSubmitting(true);
 
     if (isOnline) {
@@ -312,7 +393,7 @@ export function DriverQuickLogPage() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              endingKm: tripEndingKm,
+              endingKm,
               assignedVehicleId: selectedVehicle?.id,
             }),
           },
@@ -323,6 +404,7 @@ export function DriverQuickLogPage() {
           const message = errData.message || errData.error || `Server error (${res.status})`;
           if (!isRetryableStatus(res.status)) {
             // Refused: keep the dialog open so the reading can be corrected.
+            setTripError(`Trip not completed: ${message}`);
             toastError(`Trip not completed: ${message}`);
             setIsSubmitting(false);
             return;
@@ -334,31 +416,32 @@ export function DriverQuickLogPage() {
         setTrips((prev) => prev.filter((t) => t.id !== tripToComplete.id));
         if (selectedVehicle) {
           setVehicles((prev) =>
-            prev.map((v) => (v.id === selectedVehicle.id ? { ...v, currentKm: tripEndingKm } : v)),
+            prev.map((v) => (v.id === selectedVehicle.id ? { ...v, currentKm: endingKm } : v)),
           );
         }
+        setTripToComplete(null);
         toastSuccess(`Trip ${tripToComplete.requestNumber} completed and ending KM logged.`);
       } catch {
         // Unreachable or temporary server error: queue and retry later.
         enqueueCompleteTrip(
           tripToComplete.id,
-          tripEndingKm,
+          endingKm,
           selectedVehicle?.id,
           tripToComplete.requestNumber,
         );
         setTrips((prev) => prev.filter((t) => t.id !== tripToComplete.id));
+        setTripToComplete(null);
         toastWarning(
           `Couldn't reach the server. Trip completion for ${tripToComplete.requestNumber} queued and will sync automatically.`,
         );
       } finally {
         setIsSubmitting(false);
-        setTripToComplete(null);
       }
     } else {
       // Offline queue
       enqueueCompleteTrip(
         tripToComplete.id,
-        tripEndingKm,
+        endingKm,
         selectedVehicle?.id,
         tripToComplete.requestNumber,
       );
@@ -387,125 +470,131 @@ export function DriverQuickLogPage() {
     else if (res.total === 0) toastSuccess('Nothing left to sync.');
   };
 
+  const queueItemLabel = (item: QueueItem) =>
+    item.type === 'UPDATE_ODOMETER'
+      ? `Odometer: ${item.plateNumber || item.vehicleId}`
+      : `Trip: ${item.requestNumber || item.tsrfId}`;
+
+  const retryButton = (
+    <Button type="button" variant="outline" onClick={() => void loadDriverData()} className="gap-1.5">
+      <RefreshCw className="h-4 w-4" aria-hidden="true" />
+      Retry
+    </Button>
+  );
+
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-20 animate-fade-in px-2 sm:px-4">
-      {/* ─── Top Bar: Driver Identity & Connectivity Status ─── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-card/80 backdrop-blur-md border border-border shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20">
-            <Gauge className="h-6 w-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold tracking-tight">Driver Quick-Log</h1>
-              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                In-Cab PWA
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
-              <span>{currentUser?.name || 'Driver Console'}</span>
-              <span>•</span>
-              <span>{currentUser?.department || 'Fleet Operations'}</span>
-            </p>
-          </div>
-        </div>
+    <div className="max-w-4xl mx-auto space-y-6 pb-20 px-2 sm:px-4">
+      {/* ─── Header: driver identity & connectivity ─── */}
+      <PageHeader
+        title="Driver Quick-Log"
+        icon={Gauge}
+        badge={<Badge variant="neutral">In-cab PWA</Badge>}
+        description={
+          <>
+            {currentUser?.name || 'Driver Console'}
+            <span aria-hidden="true"> · </span>
+            {currentUser?.department || 'Fleet Operations'}
+          </>
+        }
+        actions={
+          <>
+            {/* Online / offline status: static, the banner below explains the offline state. */}
+            <span
+              className={cn(
+                'inline-flex h-9 items-center gap-2 rounded-full border px-3 text-xs font-semibold transition-colors',
+                isOnline ? TONE_SOFT.success : TONE_SOFT.warning,
+              )}
+            >
+              {isOnline ? (
+                <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{isOnline ? 'Online' : 'Offline Mode'}</span>
+            </span>
 
-        <div className="flex items-center gap-2">
-          {/* Online / Offline status badge */}
-          <div
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-              isOnline
-                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                : 'bg-amber-500/15 text-amber-300 border-amber-500/40 animate-pulse'
-            }`}
-          >
-            {isOnline ? (
-              <>
-                <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-                <Wifi className="h-3.5 w-3.5" />
-                <span>Online</span>
-              </>
-            ) : (
-              <>
-                <span className="h-2 w-2 rounded-full bg-amber-400" />
-                <WifiOff className="h-3.5 w-3.5" />
-                <span>Offline Mode</span>
-              </>
-            )}
-          </div>
+            {/* Pending sync queue */}
+            <Button
+              type="button"
+              variant={pendingCount > 0 ? 'default' : 'outline'}
+              onClick={() => setShowQueueDrawer(true)}
+              className="h-9 gap-1.5"
+              aria-label={
+                pendingCount > 0 ? `Sync queue, ${pendingCount} pending` : 'Sync queue, empty'
+              }
+            >
+              <RefreshCw
+                className={cn('h-4 w-4', isSyncing && 'animate-spin')}
+                aria-hidden="true"
+              />
+              <span>Queue</span>
+              {pendingCount > 0 && (
+                <span className="ml-0.5 rounded-full bg-warning px-1.5 text-xs font-bold tabular-nums text-warning-foreground">
+                  {pendingCount}
+                </span>
+              )}
+            </Button>
+          </>
+        }
+      />
 
-          {/* Pending Sync Queue Button */}
-          <Button
-            type="button"
-            variant={pendingCount > 0 ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setShowQueueDrawer(true)}
-            className="relative h-9 text-xs gap-1.5 font-medium"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>Queue</span>
-            {pendingCount > 0 && (
-              <span className="ml-0.5 rounded-full bg-amber-500 text-black px-1.5 py-0.2 text-[10px] font-bold">
-                {pendingCount}
-              </span>
-            )}
-          </Button>
-        </div>
-      </div>
-
-      {/* ─── Offline Banner Alert ─── */}
+      {/* ─── Offline banner ─── */}
       {!isOnline && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-amber-200 text-xs flex items-start gap-3 shadow-xs">
-          <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <p className="font-semibold text-amber-300">Offline Field Queue Active</p>
-            <p className="text-amber-200/80 mt-0.5">
-              Cellular connectivity is currently unavailable. All odometer readings and trip
-              completions are securely saved to local storage on this device and will automatically
-              sync once a signal is restored.
-            </p>
+        <div
+          role="status"
+          className={cn(
+            'flex flex-col gap-3 rounded-xl border p-4 text-sm sm:flex-row sm:items-start',
+            TONE_SOFT.warning,
+          )}
+        >
+          <div className="flex flex-1 items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <div className="flex-1">
+              <p className="font-semibold">Offline Field Queue Active</p>
+              <p className="mt-0.5 text-foreground/80">
+                No connection right now. Odometer readings and trip completions are saved on this
+                device and sync automatically when the signal returns.
+              </p>
+            </div>
           </div>
           {pendingCount > 0 && (
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              size="touch"
               onClick={handleManualSync}
-              disabled={isSyncing}
-              className="shrink-0 text-xs h-7 border-amber-500/40 text-amber-200 hover:bg-amber-500/20"
+              loading={isSyncing}
+              className="w-full shrink-0 border-warning/40 sm:h-9 sm:w-auto sm:px-4 sm:text-sm"
             >
-              {isSyncing ? 'Syncing...' : 'Try Sync'}
+              {isSyncing ? 'Syncing…' : 'Try Sync'}
             </Button>
           )}
         </div>
       )}
 
-      {/* ─── Main Grid: Vehicle Selector & Odometer Pad ─── */}
+      {/*
+        Main grid. On phones the column wrappers dissolve (`contents`) so the cards can be
+        reordered: vehicle → odometer → trips → recent logs. From lg up: two columns.
+      */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Assigned Vehicle Details & Selector (5 cols) */}
-        <div className="lg:col-span-5 space-y-4">
-          <Card className="border-border/70 shadow-sm overflow-hidden">
+        {/* Left column: vehicle selector + recent logs */}
+        <div className="contents lg:block lg:col-span-5 lg:space-y-4">
+          <Card className="order-1 lg:order-none border-border/70 shadow-sm overflow-hidden">
             <CardHeader className="p-4 pb-3 bg-muted/20 border-b border-border">
-              <div className="flex items-center justify-between">
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                    <Car className="h-4 w-4 text-primary" />
+                  <CardTitle className="text-base font-semibold flex items-center gap-2">
+                    <Car className="h-4 w-4 text-primary" aria-hidden="true" />
                     <span>Assigned Vehicle</span>
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    Select vehicle to log in-cab readings
+                    Select the vehicle you are driving
                   </CardDescription>
                 </div>
                 {selectedVehicle && (
                   <Badge
-                    variant={
-                      selectedVehicle.status === 'active'
-                        ? 'default'
-                        : selectedVehicle.status === 'pms_due'
-                          ? 'destructive'
-                          : 'outline'
-                    }
-                    className="capitalize text-[10px]"
+                    variant={VEHICLE_STATUS_BADGE[selectedVehicle.status] ?? 'outline'}
+                    className="capitalize"
                   >
                     {selectedVehicle.status.replace(/_/g, ' ')}
                   </Badge>
@@ -514,27 +603,46 @@ export function DriverQuickLogPage() {
             </CardHeader>
 
             <CardContent className="p-4 space-y-3.5">
-              {/* Vehicle Quick Switch Dropdown / Filter */}
-              <div>
-                <Input
-                  value={vehicleSearch}
-                  onChange={(e) => setVehicleSearch(e.target.value)}
-                  placeholder="Search plate or vehicle model..."
-                  className="h-8 text-xs bg-muted/30"
-                />
-              </div>
+              <Input
+                type="search"
+                value={vehicleSearch}
+                onChange={(e) => setVehicleSearch(e.target.value)}
+                placeholder="Search plate, model or driver…"
+                aria-label="Search vehicles by plate, model or driver"
+                className="h-10"
+              />
 
-              {/* Vehicle Select Cards List */}
-              <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
+              {/* Vehicle list */}
+              <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
                 {loading ? (
-                  <div className="p-4 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-primary" />
-                    <span>Loading vehicle fleet...</span>
-                  </div>
+                  <ListSkeleton rows={3} label="Loading vehicles…" />
+                ) : vehiclesError ? (
+                  <EmptyState
+                    tone="error"
+                    icon={AlertTriangle}
+                    title="Vehicles couldn't be loaded"
+                    description={vehiclesError}
+                    action={retryButton}
+                    className="py-6"
+                  />
+                ) : vehicles.length === 0 ? (
+                  <EmptyState
+                    icon={Car}
+                    title="No vehicles available"
+                    description="Ask fleet admin to register or assign a vehicle to you."
+                    className="py-6"
+                  />
                 ) : filteredVehicles.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-muted-foreground">
-                    No vehicles found matching search.
-                  </div>
+                  <EmptyState
+                    icon={SearchX}
+                    title="No vehicles match your search"
+                    action={
+                      <Button type="button" variant="outline" onClick={() => setVehicleSearch('')}>
+                        Clear search
+                      </Button>
+                    }
+                    className="py-6"
+                  />
                 ) : (
                   filteredVehicles.map((v) => {
                     const isSelected = v.id === selectedVehicleId;
@@ -542,32 +650,34 @@ export function DriverQuickLogPage() {
                       <button
                         key={v.id}
                         type="button"
+                        aria-pressed={isSelected}
                         onClick={() => handleSelectVehicle(v)}
-                        className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center justify-between gap-3 ${
+                        className={cn(
+                          'w-full min-h-[3.25rem] text-left p-3 rounded-xl border flex items-center justify-between gap-3 transition-[background-color,border-color,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                           isSelected
                             ? 'border-primary bg-primary/10 shadow-xs ring-1 ring-primary/40'
-                            : 'border-border bg-card/60 hover:bg-muted/40 hover:border-border'
-                        }`}
+                            : 'border-border bg-card/60 hover:bg-muted/40',
+                        )}
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-xs tracking-wider text-foreground">
+                          <div className="flex items-baseline gap-2">
+                            <span className="font-bold text-sm text-foreground">
                               {v.plateNumber}
                             </span>
-                            <span className="text-[10px] text-muted-foreground truncate">
+                            <span className="text-xs text-muted-foreground truncate">
                               {v.model}
                             </span>
                           </div>
-                          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                          <p className="text-xs text-muted-foreground mt-0.5 truncate">
                             Driver: {v.assignedDriver || 'Unassigned'}
                           </p>
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="text-xs font-semibold text-foreground">
+                          <span className="text-sm font-semibold tabular-nums text-foreground">
                             {v.currentKm.toLocaleString()} KM
                           </span>
                           {v.computedPmsStatus === 'pms_due' && (
-                            <p className="text-[10px] text-destructive font-medium">PMS Due</p>
+                            <p className="text-xs text-destructive font-medium">PMS Due</p>
                           )}
                         </div>
                       </button>
@@ -576,42 +686,53 @@ export function DriverQuickLogPage() {
                 )}
               </div>
 
-              {/* Active Selected Vehicle Snapshot & PMS Progress */}
+              {/* Selected vehicle PMS progress (previews the entered reading) */}
               {selectedVehicle && (
-                <div className="pt-3 border-t border-border space-y-3">
+                <div className="pt-3 border-t border-border">
                   <div className="rounded-xl bg-muted/40 p-3 border border-border/60 space-y-2">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-muted-foreground">5,000 KM PMS Cycle:</span>
+                    <div className="flex justify-between items-center gap-2 text-xs">
+                      <span id="driver-pms-label" className="text-muted-foreground">
+                        PMS cycle ({pmsThreshold.toLocaleString()} KM)
+                      </span>
                       <span
-                        className={`font-semibold ${
-                          isPmsDue ? 'text-destructive' : 'text-foreground'
-                        }`}
+                        className={cn(
+                          'font-semibold tabular-nums',
+                          isPmsDue ? 'text-destructive' : 'text-foreground',
+                        )}
                       >
                         {kmSinceLastPms.toLocaleString()} / {pmsThreshold.toLocaleString()} KM
                       </span>
                     </div>
 
-                    {/* Progress Bar */}
-                    <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                    <div
+                      role="progressbar"
+                      aria-labelledby="driver-pms-label"
+                      aria-valuemin={0}
+                      aria-valuemax={pmsThreshold}
+                      aria-valuenow={Math.max(0, Math.min(kmSinceLastPms, pmsThreshold))}
+                      aria-valuetext={`${kmSinceLastPms.toLocaleString()} of ${pmsThreshold.toLocaleString()} KM`}
+                      className="h-2 w-full rounded-full bg-muted overflow-hidden"
+                    >
                       <div
-                        className={`h-full transition-all duration-300 rounded-full ${
+                        className={cn(
+                          'h-full rounded-full transition-[width] duration-200 ease-out',
                           isPmsDue
-                            ? 'bg-destructive shadow-[0_0_8px_rgba(239,68,68,0.8)]'
+                            ? 'bg-destructive'
                             : pmsProgressPct > 80
-                              ? 'bg-amber-500'
-                              : 'bg-primary'
-                        }`}
+                              ? 'bg-warning'
+                              : 'bg-primary',
+                        )}
                         style={{ width: `${pmsProgressPct}%` }}
                       />
                     </div>
 
                     {isPmsDue ? (
-                      <div className="flex items-center gap-1.5 text-[11px] text-destructive font-medium">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <div className="flex items-center gap-1.5 text-xs text-destructive font-medium">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>Threshold exceeded. Vehicle requires preventive service.</span>
                       </div>
                     ) : (
-                      <p className="text-[10px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {(pmsThreshold - kmSinceLastPms).toLocaleString()} KM remaining until next
                         maintenance cycle.
                       </p>
@@ -622,213 +743,293 @@ export function DriverQuickLogPage() {
             </CardContent>
           </Card>
 
-          {/* Recent Mileage Logs Widget */}
-          <Card className="border-border/70 shadow-sm">
-            <CardHeader className="p-3.5 pb-2">
-              <CardTitle className="text-xs font-semibold flex items-center gap-2">
-                <History className="h-3.5 w-3.5 text-muted-foreground" />
+          {/* Recent logs (session only) */}
+          <Card className="order-4 lg:order-none border-border/70 shadow-sm">
+            <CardHeader className="p-4 pb-2">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <History className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 <span>Recent In-Cab Logs</span>
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-3.5 pt-0 space-y-2">
+            <CardContent className="p-4 pt-0 space-y-2">
               {recentLogs.length === 0 ? (
-                <p className="text-[11px] text-muted-foreground py-2 text-center">
+                <p className="text-xs text-muted-foreground py-2 text-center">
                   No readings logged this session.
                 </p>
               ) : (
-                recentLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="flex items-center justify-between text-xs p-2 rounded-lg bg-muted/20 border border-border/50"
-                  >
-                    <div>
-                      <span className="font-semibold text-foreground">{log.plateNumber}</span>
-                      <span className="text-[10px] text-muted-foreground ml-2">{log.time}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-primary">{log.km.toLocaleString()} KM</span>
-                      {log.offline ? (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
-                          Queued
+                <ul className="space-y-2">
+                  {recentLogs.map((log) => (
+                    <li
+                      key={log.id}
+                      className="flex items-center justify-between gap-2 text-sm p-2.5 rounded-lg bg-muted/20 border border-border/50"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-semibold text-foreground">{log.plateNumber}</span>
+                        <span className="text-xs text-muted-foreground ml-2 tabular-nums">
+                          {log.time}
                         </span>
-                      ) : (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                      )}
-                    </div>
-                  </div>
-                ))
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold tabular-nums text-primary">
+                          {log.km.toLocaleString()} KM
+                        </span>
+                        {log.offline ? (
+                          <Badge variant="warning-soft">Queued</Badge>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
+                            <span className="sr-only">Synced</span>
+                          </>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               )}
             </CardContent>
           </Card>
         </div>
 
-        {/* Right Column: Digital Odometer Keypad & Trip Actions (7 cols) */}
-        <div className="lg:col-span-7 space-y-5">
-          {/* ─── Digital Odometer Input Display ─── */}
-          <Card className="border-border shadow-md bg-gradient-to-br from-card via-card to-card/70 overflow-hidden">
-            <CardContent className="p-5 space-y-5">
+        {/* Right column: odometer keypad + trips */}
+        <div className="contents lg:block lg:col-span-7 lg:space-y-5">
+          {/* ─── Odometer entry ─── */}
+          <Card className="order-2 lg:order-none border-border shadow-md overflow-hidden">
+            <CardContent className="p-4 sm:p-5 space-y-5">
               <div className="text-center space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Current Odometer Reading
-                </span>
-                {/* Huge High-Contrast Display */}
-                <div className="flex items-baseline justify-center gap-2 py-2">
-                  <span className="font-mono text-5xl sm:text-6xl font-extrabold tracking-tight text-foreground drop-shadow-sm">
-                    {odometerInput.toLocaleString()}
-                  </span>
+                <h2 id="odometer-heading" className="text-sm font-medium text-muted-foreground">
+                  New odometer reading
+                </h2>
+                {/* Large, high-contrast display; announced as it changes */}
+                <div
+                  aria-live="polite"
+                  aria-atomic="true"
+                  className="flex items-baseline justify-center gap-2 py-2"
+                >
+                  {hasEntry ? (
+                    <span className="font-mono tabular-nums text-5xl sm:text-6xl font-extrabold tracking-tight text-foreground">
+                      {Number(odometerEntry).toLocaleString()}
+                    </span>
+                  ) : (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="font-mono tabular-nums text-5xl sm:text-6xl font-extrabold tracking-tight text-muted-foreground/40"
+                      >
+                        {selectedVehicle ? baseKm.toLocaleString() : '0'}
+                      </span>
+                      <span className="sr-only">No reading entered</span>
+                    </>
+                  )}
                   <span className="text-lg font-bold text-primary">KM</span>
                 </div>
 
-                {/* Differential badge */}
-                {selectedVehicle && (
-                  <div className="flex items-center justify-center gap-2 text-xs">
-                    <span className="text-muted-foreground">
-                      Base: {selectedVehicle.currentKm.toLocaleString()} KM
+                {selectedVehicle ? (
+                  <p className="flex flex-wrap items-center justify-center gap-x-2 text-xs">
+                    <span className="text-muted-foreground tabular-nums">
+                      Current: {selectedVehicle.currentKm.toLocaleString()} KM
                     </span>
-                    <span>•</span>
-                    <span
-                      className={`font-semibold ${
-                        kmDelta > 0
-                          ? 'text-emerald-400'
-                          : kmDelta < 0
-                            ? 'text-amber-400'
-                            : 'text-muted-foreground'
-                      }`}
-                    >
-                      {kmDelta >= 0
-                        ? `+${kmDelta.toLocaleString()} KM`
-                        : `${kmDelta.toLocaleString()} KM`}
-                    </span>
-                  </div>
+                    {hasEntry ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={cn(
+                            'font-semibold tabular-nums',
+                            kmDelta > 0
+                              ? 'text-success'
+                              : kmDelta < 0
+                                ? 'text-warning'
+                                : 'text-muted-foreground',
+                          )}
+                        >
+                          {kmDelta >= 0
+                            ? `+${kmDelta.toLocaleString()} KM`
+                            : `${kmDelta.toLocaleString()} KM`}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">
+                        · Type the new reading or add distance
+                      </span>
+                    )}
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Select a vehicle to start.</p>
+                )}
+
+                {odometerError && (
+                  <p
+                    id="odometer-error"
+                    role="alert"
+                    className="mx-auto flex max-w-sm items-start justify-center gap-1.5 pt-2 text-left text-sm font-medium text-destructive"
+                  >
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{odometerError}</span>
+                  </p>
                 )}
               </div>
 
-              {/* Quick Stepper Increment Pills */}
-              <div className="grid grid-cols-5 gap-2">
-                {[5, 10, 25, 50, 100].map((inc) => (
-                  <button
+              {/* Quick add (relative to the current reading when nothing is typed) */}
+              <div
+                role="group"
+                aria-label="Add distance to the reading"
+                className="grid grid-cols-5 gap-2"
+              >
+                {QUICK_ADD_KM.map((inc) => (
+                  <Button
                     key={inc}
                     type="button"
+                    variant="outline"
                     onClick={() => handleAddKm(inc)}
-                    className="py-2 rounded-xl border border-border bg-muted/40 hover:bg-primary/20 hover:border-primary/50 text-xs font-bold transition-all text-foreground active:scale-95 shadow-2xs"
+                    disabled={!selectedVehicle}
+                    aria-label={`Add ${inc} KM`}
+                    className="h-11 sm:h-10 rounded-xl px-0 text-sm font-bold tabular-nums bg-muted/40 hover:bg-primary/15"
                   >
                     +{inc}
-                  </button>
+                  </Button>
                 ))}
               </div>
 
-              {/* Large Touch Keypad (1-9, C, 0, Backspace) */}
-              <div className="grid grid-cols-3 gap-2.5 max-w-sm mx-auto">
+              {/* Touch keypad (1-9, Reset, 0, Backspace) */}
+              <div
+                role="group"
+                aria-label="Odometer keypad"
+                className="grid grid-cols-3 gap-2.5 max-w-sm mx-auto"
+              >
                 {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
-                  <button
+                  <Button
                     key={digit}
                     type="button"
+                    variant="outline"
                     onClick={() => handleKeypadDigit(digit)}
-                    className="h-14 rounded-2xl bg-card border border-border/80 text-xl font-bold hover:bg-muted/60 active:bg-primary/20 active:border-primary/50 text-foreground transition-all flex items-center justify-center shadow-xs select-none"
+                    className={KEYPAD_KEY}
                   >
                     {digit}
-                  </button>
+                  </Button>
                 ))}
-                <button
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={handleKeypadClear}
-                  className="h-14 rounded-2xl bg-destructive/10 border border-destructive/20 text-sm font-bold text-destructive hover:bg-destructive/20 active:scale-95 transition-all flex items-center justify-center select-none"
+                  disabled={!hasEntry}
+                  aria-label="Reset reading"
+                  className="h-14 rounded-2xl text-sm font-bold border-destructive/25 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive"
                 >
                   Reset
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={() => handleKeypadDigit('0')}
-                  className="h-14 rounded-2xl bg-card border border-border/80 text-xl font-bold hover:bg-muted/60 active:bg-primary/20 active:border-primary/50 text-foreground transition-all flex items-center justify-center shadow-xs select-none"
+                  className={KEYPAD_KEY}
                 >
                   0
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={handleKeypadBackspace}
-                  className="h-14 rounded-2xl bg-muted/60 border border-border text-sm font-bold text-foreground hover:bg-muted active:scale-95 transition-all flex items-center justify-center select-none"
+                  disabled={!hasEntry}
+                  aria-label="Backspace"
                   title="Backspace"
+                  className="h-14 rounded-2xl bg-muted/60 hover:bg-muted"
                 >
-                  ⌫
-                </button>
+                  <Delete className="h-6 w-6" aria-hidden="true" />
+                </Button>
               </div>
 
-              {/* Submit CTA Button */}
               <Button
                 type="button"
-                onClick={handleSubmitMileage}
-                disabled={isSubmitting || !selectedVehicle}
-                className="w-full h-14 rounded-2xl text-base font-bold gap-2 bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg shadow-primary/20 active:scale-[0.99] transition-all"
+                size="touch"
+                onClick={handleRequestSubmit}
+                loading={isSubmitting}
+                disabled={!canSubmit}
+                aria-describedby={odometerError ? 'odometer-error' : undefined}
+                className="w-full h-14 rounded-2xl text-base font-bold gap-2 shadow-lg shadow-primary/20"
               >
-                <Send className="h-5 w-5" />
+                {!isSubmitting && <Send className="h-5 w-5" aria-hidden="true" />}
                 <span>
                   {isSubmitting
-                    ? 'Saving Reading...'
-                    : `Log Odometer Reading (${odometerInput.toLocaleString()} KM)`}
+                    ? 'Saving reading…'
+                    : enteredKm !== null
+                      ? `Log odometer reading (${enteredKm.toLocaleString()} KM)`
+                      : 'Enter a reading to log'}
                 </span>
               </Button>
             </CardContent>
           </Card>
 
-          {/* ─── Assigned Trips / TSRF Dispatch Section ─── */}
-          <Card className="border-border shadow-sm">
+          {/* ─── Assigned trips (TSRF dispatch) ─── */}
+          <Card className="order-3 lg:order-none border-border shadow-sm">
             <CardHeader className="p-4 pb-3 border-b border-border bg-muted/20">
-              <div className="flex items-center justify-between">
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                    <Navigation className="h-4 w-4 text-primary" />
+                  <CardTitle className="text-base font-semibold flex items-center gap-2">
+                    <Navigation className="h-4 w-4 text-primary" aria-hidden="true" />
                     <span>Active Dispatched Trips</span>
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    Assigned travel service requests ready for completion
+                    Approved trips ready to be completed
                   </CardDescription>
                 </div>
-                <Badge variant="outline" className="text-xs">
-                  {relevantTrips.length} Active
-                </Badge>
+                {!loading && !tripsError && (
+                  <Badge variant="outline" className="tabular-nums">
+                    {relevantTrips.length} Active
+                  </Badge>
+                )}
               </div>
             </CardHeader>
 
             <CardContent className="p-4 space-y-3">
-              {relevantTrips.length === 0 ? (
-                <div className="p-6 text-center text-xs text-muted-foreground space-y-2">
-                  <p>No active TSRF trips dispatched for this vehicle.</p>
-                  <p className="text-[11px]">
-                    Approved service requests will appear here for return trip logging.
-                  </p>
-                </div>
+              {loading ? (
+                <ListSkeleton rows={2} label="Loading trips…" />
+              ) : tripsError ? (
+                <EmptyState
+                  tone="error"
+                  icon={AlertTriangle}
+                  title="Trips couldn't be loaded"
+                  description={tripsError}
+                  action={retryButton}
+                />
+              ) : relevantTrips.length === 0 ? (
+                <EmptyState
+                  icon={Navigation}
+                  title="No active trips for this vehicle"
+                  description="Approved service requests appear here for return-trip logging."
+                />
               ) : (
                 relevantTrips.map((trip) => (
-                  <div
+                  <article
                     key={trip.id}
-                    className="p-3.5 rounded-xl border border-border bg-card hover:border-primary/40 transition-all space-y-2.5"
+                    aria-label={`Trip ${trip.requestNumber}`}
+                    className="p-4 rounded-xl border border-border bg-card space-y-2.5"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-xs text-primary">{trip.requestNumber}</span>
-                      <Badge variant="secondary" className="text-[10px] capitalize">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-sm text-primary">{trip.requestNumber}</span>
+                      <Badge variant="secondary" className="capitalize">
                         {trip.status.replace(/_/g, ' ')}
                       </Badge>
                     </div>
 
-                    <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
                       <span>{trip.origin}</span>
-                      <ArrowRight className="h-3 w-3 text-muted-foreground" />
+                      <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                      <span className="sr-only">to</span>
                       <span>{trip.destination}</span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
+                    <dl className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2 text-xs text-muted-foreground">
                       <div>
-                        <span>Dept: </span>
-                        <span className="text-foreground">{trip.department}</span>
+                        <dt className="inline">Dept: </dt>
+                        <dd className="inline text-foreground">{trip.department}</dd>
                       </div>
                       <div>
-                        <span>Call Time: </span>
-                        <span className="text-foreground">{trip.callTime || 'TBD'}</span>
+                        <dt className="inline">Call time: </dt>
+                        <dd className="inline text-foreground">{trip.callTime || 'TBD'}</dd>
                       </div>
-                    </div>
+                    </dl>
 
-                    <div className="pt-2 border-t border-border/60 flex items-center justify-between">
-                      <span className="text-[10px] text-muted-foreground">
+                    <div className="pt-2.5 border-t border-border/60 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <span className="text-xs text-muted-foreground">
                         Date:{' '}
                         {trip.departureDate
                           ? new Date(trip.departureDate).toLocaleDateString()
@@ -836,18 +1037,14 @@ export function DriverQuickLogPage() {
                       </span>
                       <Button
                         type="button"
-                        size="sm"
-                        variant="default"
-                        className="h-7 text-xs font-medium"
-                        onClick={() => {
-                          setTripToComplete(trip);
-                          setTripEndingKm(odometerInput);
-                        }}
+                        size="touch"
+                        className="w-full sm:h-9 sm:w-auto sm:px-4 sm:text-sm"
+                        onClick={() => openCompleteTrip(trip)}
                       >
                         Complete Trip & Log KM
                       </Button>
                     </div>
-                  </div>
+                  </article>
                 ))
               )}
             </CardContent>
@@ -855,203 +1052,249 @@ export function DriverQuickLogPage() {
         </div>
       </div>
 
-      {/* ─── Complete Trip Dialog ─── */}
-      {tripToComplete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="complete-trip-title"
-            className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-4"
+      {/* ─── Complete trip dialog (bottom sheet on phones) ─── */}
+      <Dialog
+        open={!!tripToComplete}
+        onOpenChange={(open) => {
+          if (!open) closeCompleteTrip();
+        }}
+        placement="sheet"
+        className="max-w-md"
+        showCloseButton={!isSubmitting}
+        closeOnBackdropClick={!isSubmitting}
+        closeOnEscape={!isSubmitting}
+      >
+        {tripToComplete && (
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleConfirmCompleteTrip();
+            }}
           >
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div>
-                <h3 id="complete-trip-title" className="font-bold text-base text-foreground">
-                  Complete Trip
-                </h3>
-                <p className="text-xs text-muted-foreground">{tripToComplete.requestNumber}</p>
-              </div>
-              <Button
-                aria-label="Close"
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                onClick={() => setTripToComplete(null)}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
+            <DialogHeader>
+              <DialogTitle>Complete Trip</DialogTitle>
+              <DialogDescription>{tripToComplete.requestNumber}</DialogDescription>
+            </DialogHeader>
 
-            <div className="space-y-3 text-xs">
+            <div className="space-y-4 text-sm">
               <div className="p-3 rounded-xl bg-muted/40 space-y-1">
                 <p className="font-semibold text-foreground">
-                  {tripToComplete.origin} ➔ {tripToComplete.destination}
+                  {tripToComplete.origin} → {tripToComplete.destination}
                 </p>
-                <p className="text-muted-foreground">
-                  Department: {tripToComplete.department} • Project: {tripToComplete.projectName}
+                <p className="text-xs text-muted-foreground">
+                  Department: {tripToComplete.department} · Project: {tripToComplete.projectName}
                 </p>
               </div>
 
-              <div>
-                <label className="block font-semibold mb-1">Ending Odometer (KM)</label>
+              <div className="space-y-1.5">
+                <Label htmlFor="trip-ending-km">Ending Odometer (KM)</Label>
                 <Input
+                  id="trip-ending-km"
                   type="number"
+                  inputMode="numeric"
+                  min={0}
                   value={tripEndingKm}
-                  onChange={(e) => setTripEndingKm(Number(e.target.value))}
-                  className="h-10 text-base font-bold"
+                  onChange={(e) => {
+                    setTripEndingKm(e.target.value);
+                    setTripError(null);
+                  }}
+                  placeholder={
+                    selectedVehicle ? `Current: ${selectedVehicle.currentKm.toLocaleString()}` : ''
+                  }
+                  aria-invalid={!!tripError || undefined}
+                  aria-describedby={tripError ? 'trip-ending-km-error' : 'trip-ending-km-hint'}
+                  className="h-11 text-base font-bold tabular-nums"
                 />
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  Enter final vehicle odometer reading upon returning from trip.
-                </p>
+                {tripError ? (
+                  <p
+                    id="trip-ending-km-error"
+                    role="alert"
+                    className="text-xs font-medium text-destructive"
+                  >
+                    {tripError}
+                  </p>
+                ) : (
+                  <p id="trip-ending-km-hint" className="text-xs text-muted-foreground">
+                    The odometer reading when you returned from the trip.
+                  </p>
+                )}
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+            <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
-                onClick={() => setTripToComplete(null)}
+                size="touch"
+                className="sm:h-9 sm:px-4 sm:text-sm"
+                onClick={closeCompleteTrip}
+                disabled={isSubmitting}
               >
                 Cancel
               </Button>
               <Button
-                type="button"
-                size="sm"
-                onClick={handleConfirmCompleteTrip}
-                disabled={isSubmitting || tripEndingKm <= 0}
+                type="submit"
+                size="touch"
+                className="sm:h-9 sm:px-4 sm:text-sm"
+                loading={isSubmitting}
+                disabled={tripEndingKm.trim() === ''}
               >
                 Confirm Completion
               </Button>
-            </div>
+            </DialogFooter>
+          </form>
+        )}
+      </Dialog>
+
+      {/* ─── Offline queue (bottom sheet on phones) ─── */}
+      <Dialog
+        open={showQueueDrawer}
+        onOpenChange={setShowQueueDrawer}
+        placement="sheet"
+        className="flex flex-col"
+      >
+        <DialogHeader>
+          <div className="flex flex-wrap items-center gap-2">
+            <DialogTitle>Offline Sync Queue</DialogTitle>
+            <Badge variant="secondary" className="tabular-nums">
+              {queue.length} items
+            </Badge>
           </div>
-        </div>
-      )}
+          <DialogDescription>
+            Readings and trip completions saved on this device that haven't reached the server.
+          </DialogDescription>
+        </DialogHeader>
 
-      {/* ─── Offline Queue Modal / Drawer ─── */}
-      {showQueueDrawer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="offline-queue-title"
-            className="w-full max-w-lg rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-4 max-h-[85vh] flex flex-col"
-          >
-            <div className="flex items-center justify-between border-b border-border pb-3 shrink-0">
-              <div className="flex items-center gap-2">
-                <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin text-primary' : ''}`} />
-                <h3 id="offline-queue-title" className="font-bold text-base text-foreground">
-                  Offline Sync Queue
-                </h3>
-                <Badge variant="secondary" className="text-xs">
-                  {queue.length} items
-                </Badge>
-              </div>
-              <Button
-                aria-label="Close"
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                onClick={() => setShowQueueDrawer(false)}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-2.5 py-1">
-              {queue.length === 0 ? (
-                <div className="py-12 text-center text-xs text-muted-foreground space-y-1">
-                  <CheckCircle2 className="h-8 w-8 text-emerald-400 mx-auto mb-2 opacity-80" />
-                  <p className="font-medium text-foreground">Queue is completely synchronized</p>
-                  <p>All in-cab readings and completed trips have been uploaded to the server.</p>
-                </div>
-              ) : (
-                queue.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-3 rounded-xl border border-border bg-muted/20 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-foreground">
-                          {item.type === 'UPDATE_ODOMETER'
-                            ? `Odometer: ${item.plateNumber || item.vehicleId}`
-                            : `Trip: ${item.requestNumber || item.tsrfId}`}
-                        </span>
-                        <Badge variant="outline" className="text-[10px]">
-                          {item.endingKm.toLocaleString()} KM
-                        </Badge>
-                      </div>
-                      <p className="text-[10px] text-muted-foreground mt-0.5">
-                        Recorded at {new Date(item.timestamp).toLocaleTimeString()}
-                      </p>
-                      {item.rejected ? (
-                        <p className="text-[10px] text-destructive mt-0.5">
-                          Refused by the server: {item.error}. It won't be retried — remove it and
-                          log the correct reading.
-                        </p>
-                      ) : (
-                        item.error && (
-                          <p className="text-[10px] text-muted-foreground mt-0.5">
-                            Waiting to retry: {item.error}
-                          </p>
-                        )
-                      )}
+        <div className="space-y-2.5">
+          {queue.length === 0 ? (
+            <EmptyState
+              icon={CheckCircle2}
+              title="Queue is completely synchronized"
+              description="All in-cab readings and completed trips have been uploaded to the server."
+            />
+          ) : (
+            <ul className="space-y-2.5">
+              {queue.map((item) => (
+                <li
+                  key={item.id}
+                  className="p-3 rounded-xl border border-border bg-muted/20 flex items-center justify-between gap-3 text-sm"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-foreground">{queueItemLabel(item)}</span>
+                      <Badge variant="outline" className="tabular-nums">
+                        {item.endingKm.toLocaleString()} KM
+                      </Badge>
                     </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                      onClick={() => removeItem(item.id)}
-                      aria-label="Remove from queue"
-                      title="Remove from queue"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Recorded at {new Date(item.timestamp).toLocaleTimeString()}
+                    </p>
+                    {item.rejected ? (
+                      <p className="text-xs text-destructive mt-0.5">
+                        Refused by the server: {item.error}. It won't be retried — remove it and
+                        log the correct reading.
+                      </p>
+                    ) : (
+                      item.error && (
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Waiting to retry: {item.error}
+                        </p>
+                      )
+                    )}
                   </div>
-                ))
-              )}
-            </div>
-
-            <div className="flex items-center justify-between pt-3 border-t border-border shrink-0">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setConfirmClearQueue(true)}
-                disabled={queue.length === 0}
-                className="text-xs text-destructive hover:bg-destructive/10"
-              >
-                Clear Queue
-              </Button>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowQueueDrawer(false)}
-                >
-                  Close
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleManualSync}
-                  disabled={isSyncing || queue.length === 0}
-                  className="gap-1.5"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                  <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
-                </Button>
-              </div>
-            </div>
-          </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-11 w-11 shrink-0 text-muted-foreground hover:text-destructive sm:h-9 sm:w-9"
+                    onClick={() => setQueueItemToRemove(item)}
+                    aria-label={`Remove ${queueItemLabel(item)} from queue`}
+                    title="Remove from queue"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      )}
+
+        <DialogFooter className="sm:justify-between">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setConfirmClearQueue(true)}
+            disabled={queue.length === 0}
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            Clear Queue
+          </Button>
+
+          <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              autoFocus
+              onClick={() => setShowQueueDrawer(false)}
+            >
+              Close
+            </Button>
+            <Button
+              type="button"
+              size="touch"
+              onClick={handleManualSync}
+              disabled={isSyncing || queue.length === 0}
+              className="gap-1.5 sm:h-9 sm:px-4 sm:text-sm"
+            >
+              <RefreshCw
+                className={cn('h-4 w-4', isSyncing && 'animate-spin')}
+                aria-hidden="true"
+              />
+              <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
+            </Button>
+          </div>
+        </DialogFooter>
+      </Dialog>
+
+      <ConfirmDialog
+        open={confirmLargeJump}
+        onOpenChange={setConfirmLargeJump}
+        variant="warning"
+        icon={AlertTriangle}
+        title={`Log a jump of +${kmDelta.toLocaleString()} KM?`}
+        description={
+          selectedVehicle && enteredKm !== null
+            ? `${enteredKm.toLocaleString()} KM is ${kmDelta.toLocaleString()} KM above the current ${selectedVehicle.currentKm.toLocaleString()} KM for ${selectedVehicle.plateNumber}. Check the dashboard odometer: a typo here changes PMS due dates and cost per KM.`
+            : undefined
+        }
+        confirmText="Log reading"
+        cancelText="Check again"
+        onConfirm={() => {
+          setConfirmLargeJump(false);
+          void handleSubmitMileage();
+        }}
+      />
+
+      <ConfirmDialog
+        open={!!queueItemToRemove}
+        onOpenChange={(open) => {
+          if (!open) setQueueItemToRemove(null);
+        }}
+        title="Remove this queued item?"
+        description={
+          queueItemToRemove
+            ? queueItemToRemove.rejected
+              ? `${queueItemLabel(queueItemToRemove)} (${queueItemToRemove.endingKm.toLocaleString()} KM) was refused by the server. Removing it discards it from this device.`
+              : `${queueItemLabel(queueItemToRemove)} (${queueItemToRemove.endingKm.toLocaleString()} KM) hasn't reached the server yet. Removing it discards it for good.`
+            : undefined
+        }
+        confirmText="Remove"
+        onConfirm={() => {
+          if (queueItemToRemove) removeItem(queueItemToRemove.id);
+          setQueueItemToRemove(null);
+        }}
+      />
 
       <ConfirmDialog
         open={confirmClearQueue}

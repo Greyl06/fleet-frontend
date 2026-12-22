@@ -21,27 +21,38 @@
     --secondary-foreground: 222 47% 11%;
 
     --muted: 215 25% 93%;
-    --muted-foreground: 215 20% 43%;
+    /* 5.2:1 on --muted, 5.6:1 on --background */
+    --muted-foreground: 215 19% 40%;
 
     --accent: 215 25% 93%;
     --accent-foreground: 222 47% 11%;
 
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 210 40% 98%;
+    /* Works as a fill (white text 5.8:1), as text on the page (5.4:1) and on its own /10 tint. */
+    --destructive: 0 72% 45%;
+    --destructive-foreground: 0 0% 100%;
 
+    /* Dividers stay quiet; form-control boundaries need 3:1 (WCAG 1.4.11). */
     --border: 216 20% 88%;
-    --input: 216 20% 88%;
+    --input: 214 14% 58%;
     --ring: 221 83% 53%;
 
-    /* Status colours: solid fills carry white text at >= 4.5:1 (WCAG AA) in both themes. */
+    /* Status colours: each works as a fill (with -foreground) and as text on surfaces (>= 4.5:1). */
     --success: 163 94% 24%;
     --success-foreground: 0 0% 100%;
-    --warning: 26 90% 37%;
+    --warning: 26 90% 33%;
     --warning-foreground: 0 0% 100%;
     --info: 201 96% 32%;
     --info-foreground: 0 0% 100%;
 
     --radius: 0.5rem;
+
+    /* Motion tokens (Emil Kowalski): strong ease-out for UI, never ease-in. */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+    --duration-press: 150ms;
+    --duration-pop: 180ms;
+    --duration-modal: 220ms;
   }
 
   .dark {
@@ -61,25 +72,26 @@
     --secondary-foreground: 210 40% 98%;
 
     --muted: 217 28% 16%;
-    --muted-foreground: 215 20% 58%;
+    /* 5.4:1 on --muted */
+    --muted-foreground: 215 20% 62%;
 
     --accent: 217 28% 16%;
     --accent-foreground: 210 40% 98%;
 
-    --destructive: 0 63% 31%;
-    --destructive-foreground: 210 40% 98%;
+    /* Bright fills with dark text (like --primary): readable as text (6.2:1), on its /15 tint and as a fill. */
+    --destructive: 0 86% 68%;
+    --destructive-foreground: 222 47% 11%;
 
     --border: 217 24% 20%;
-    --input: 217 24% 20%;
-    --ring: 224 76% 48%;
+    --input: 217 16% 45%;
+    --ring: 217 91% 60%;
 
-    /* Status colours: solid fills carry white text at >= 4.5:1 (WCAG AA) in both themes. */
-    --success: 163 94% 24%;
-    --success-foreground: 0 0% 100%;
-    --warning: 26 90% 37%;
-    --warning-foreground: 0 0% 100%;
-    --info: 201 96% 32%;
-    --info-foreground: 0 0% 100%;
+    --success: 158 64% 48%;
+    --success-foreground: 222 47% 11%;
+    --warning: 38 92% 55%;
+    --warning-foreground: 222 47% 11%;
+    --info: 199 89% 58%;
+    --info-foreground: 222 47% 11%;
   }
 }
 
@@ -92,100 +104,304 @@
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* Keeps the page from jumping when a scrollbar appears or a dialog locks scroll. */
+    scrollbar-gutter: stable;
   }
 
   body {
     @apply bg-background text-foreground;
-    font-family: 'Inter', sans-serif;
-    font-feature-settings: "rlig" 1, "calt" 1;
+    font-feature-settings: 'rlig' 1, 'calt' 1, 'cv11' 1;
+  }
+
+  /* Headings tighten slightly as they grow. */
+  h1,
+  h2 {
+    letter-spacing: -0.015em;
+  }
+
+  /* Numbers that change or sit in columns should not jitter. */
+  .tabular-nums,
+  td,
+  th {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-/* ─── Animations ─────────────────────────────────────────────────────────── */
+/* ─── Theme switching ─────────────────────────────────────────────────────
+   Toggling light/dark must not cross-fade the ~350 elements that carry colour
+   transitions while the rest snap; ThemeContext adds this class for one frame. */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
 
+/* ─── Motion ──────────────────────────────────────────────────────────────
+   Durations: press 150ms · dropdown 160-180ms · modal 220ms in / 150ms out ·
+   drawer 300ms · toast 400ms. Entrances use ease-out; nothing uses ease-in.
+   Pages and tab panels do NOT animate: they are seen hundreds of times a day. */
+
+/* Inline reveal (expanded details, a panel that appears after an action). */
 @keyframes fadeIn {
-  from { opacity: 0; transform: scale(0.98) translateY(4px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
-}
-
-@keyframes slideUp {
-  from { opacity: 0; transform: translateY(16px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes slideInLeft {
-  from { opacity: 0; transform: translateX(-12px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-@keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 0 0 hsl(var(--primary) / 0.3); }
-  50% { box-shadow: 0 0 0 6px hsl(var(--primary) / 0); }
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeIn 180ms var(--ease-out) both;
 }
 
-.animate-slide-up {
-  animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.animate-slide-in-left {
-  animation: slideInLeft 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes slideInRight {
-  from { opacity: 0; transform: translateX(12px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-.animate-slide-in-right {
-  animation: slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* ─── Toast Notification Animations ─────────────────────────────────────── */
-
-@keyframes toastIn {
+/* Dropdowns and popovers: grow from the trigger, never from scale(0). */
+@keyframes popIn {
   from {
     opacity: 0;
-    transform: translateX(calc(100% + 1.25rem));
+    transform: translateY(-4px) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translateY(0) scale(1);
   }
 }
 
-@keyframes toastOut {
+.animate-pop-in {
+  transform-origin: var(--pop-origin, top);
+  animation: popIn var(--duration-pop) var(--ease-out) both;
+}
+
+/* Modal: backdrop fades only; card scales from 0.98 (centred, so origin centre is right). */
+@keyframes overlayIn {
   from {
-    opacity: 1;
-    transform: translateX(0) scale(1);
-    max-height: 8rem;
-    margin-bottom: 0;
+    opacity: 0;
   }
+}
+
+@keyframes overlayOut {
   to {
     opacity: 0;
-    transform: translateX(calc(100% + 1.25rem)) scale(0.95);
-    max-height: 0;
-    margin-bottom: -0.625rem;
   }
 }
 
-.animate-toast-in {
-  animation: toastIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+@keyframes dialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
 }
 
-.animate-toast-out {
-  animation: toastOut 0.32s cubic-bezier(0.4, 0, 1, 1) forwards;
+@keyframes dialogOut {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@keyframes sheetIn {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheetOut {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/* Exit is faster than entry: the system responds, the user already decided. */
+.dialog-overlay[data-state='open'] {
+  animation: overlayIn 200ms var(--ease-out) both;
+}
+
+.dialog-overlay[data-state='closed'] {
+  animation: overlayOut 150ms var(--ease-out) both;
+}
+
+.dialog-card[data-state='open'] {
+  animation: dialogIn var(--duration-modal) var(--ease-out) both;
+}
+
+.dialog-card[data-state='closed'] {
+  animation: dialogOut 150ms var(--ease-out) both;
+  pointer-events: none;
+}
+
+/* Bottom sheet on phones: slides from the bottom edge, where the thumb is. */
+@media (max-width: 639px) {
+  .dialog-card[data-placement='sheet'][data-state='open'] {
+    animation: sheetIn 300ms var(--ease-drawer) both;
+  }
+
+  .dialog-card[data-placement='sheet'][data-state='closed'] {
+    animation: sheetOut 200ms var(--ease-out) both;
+  }
+}
+
+/* Route fallback: invisible for the first 150ms so fast chunk loads never flash a spinner. */
+@keyframes delayedReveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-delayed-reveal {
+  animation: delayedReveal 200ms var(--ease-out) 150ms both;
+}
+
+/* Drawers and sheets: interruptible transitions driven by data-state (see lib/motion.ts). */
+.drawer-panel {
+  transition: transform 300ms var(--ease-drawer);
+}
+
+.drawer-panel[data-side='left'][data-state='closed'] {
+  transform: translateX(-100%);
+}
+
+.drawer-panel[data-side='bottom'][data-state='closed'] {
+  transform: translateY(100%);
+}
+
+.drawer-panel[data-state='closed'] {
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.drawer-overlay {
+  transition: opacity 200ms var(--ease-out);
+}
+
+.drawer-overlay[data-state='closed'] {
+  opacity: 0;
+}
+
+/* ─── Toasts (Sonner-style: 400ms ease in, quick ease-out exit, interruptible) ─── */
+
+.toast-row {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 200ms var(--ease-out);
+}
+
+.toast-row[data-dismissing='true'] {
+  grid-template-rows: 0fr;
+}
+
+.toast-row > .toast-clip {
+  min-height: 0;
+  padding-bottom: 0.625rem;
+}
+
+.toast-row[data-dismissing='true'] > .toast-clip {
   overflow: hidden;
+}
+
+.toast {
+  transition:
+    transform 400ms ease,
+    opacity 400ms ease;
+}
+
+.toast[data-mounted='false'] {
+  opacity: 0;
+  transform: translateX(calc(100% + 1.25rem));
+}
+
+.toast[data-dismissing='true'] {
+  opacity: 0;
+  transform: translateX(calc(100% + 1.25rem));
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-out);
+}
+
+/* ─── Reduced motion: gentler, not zero. Keep fades and colour, drop movement and loops. ─── */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes popIn {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes dialogIn {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes dialogOut {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes sheetIn {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes sheetOut {
+    to {
+      opacity: 0;
+    }
+  }
+
+  .drawer-panel,
+  .drawer-panel[data-state='closed'] {
+    transform: none !important;
+    transition: opacity 200ms ease;
+  }
+
+  .drawer-panel[data-state='closed'] {
+    opacity: 0;
+  }
+
+  .toast,
+  .toast[data-mounted='false'],
+  .toast[data-dismissing='true'] {
+    transform: none;
+    transition: opacity 200ms ease;
+  }
+
+  .toast-row {
+    transition: none;
+  }
+
+  /* Decorative loops stop; spinners keep turning because they carry meaning. */
+  .animate-pulse {
+    animation: none;
+  }
+
+  .motion-scale,
+  .motion-scale:active {
+    transform: none !important;
+  }
 }
 
 /* ─── Scrollbar Styling ──────────────────────────────────────────────────── */
 
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -195,10 +411,13 @@
 ::-webkit-scrollbar-thumb {
   background: hsl(var(--border));
   border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--muted-foreground) / 0.5);
+  background-clip: content-box;
 }
 
 .form-print-sheet {

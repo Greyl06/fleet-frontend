@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useOptionalLov } from '@/features/lov';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,17 +17,65 @@ export type BudgetItemFieldErrors = Partial<
   Record<'budgetType' | 'budgetId' | 'description' | 'quantity' | 'noOfDays' | 'form', string>
 >;
 
-export function FieldError({ message }: { message?: string }) {
+/**
+ * Inline field error. Not a live region: the field points at it with aria-describedby, and the
+ * form moves focus to the first invalid field on a failed submit (see `focusFirstInvalid`), so a
+ * screen reader hears the label, "invalid" and this message once instead of one alert per field.
+ */
+export function FieldError({ message, id }: { message?: string; id?: string }) {
   if (!message) return null;
   return (
-    <p role="alert" className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+    <p id={id} className="mt-1 text-xs font-medium text-destructive">
       {message}
     </p>
   );
 }
 
+/** Error border/ring for an invalid field (tokens, readable in both themes). */
 export function inputErrorClass(error?: string): string {
-  return error ? 'border-red-500 focus-visible:ring-red-500' : '';
+  return error ? 'border-destructive focus-visible:ring-destructive' : '';
+}
+
+/** aria-invalid + aria-describedby props linking a field to its FieldError. */
+export function errorProps(id: string, error?: string) {
+  return {
+    'aria-invalid': Boolean(error),
+    'aria-describedby': error ? `${id}-error` : undefined,
+  } as const;
+}
+
+/**
+ * After a failed submit, focus the first invalid field inside `container` (runs after the
+ * errors render). This is the single announcement for the failed submit.
+ */
+export function focusFirstInvalid(container: HTMLElement | null) {
+  window.setTimeout(() => {
+    container?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, 0);
+}
+
+/**
+ * Text state for a numeric input so the field can be empty (or "-", "1.") while typing.
+ * The numeric value stays the source of truth; the text resyncs when it changes from outside
+ * (catalog pick, form reset).
+ */
+function useNumericText(value: number) {
+  const [text, setText] = useState(() => String(value));
+  useEffect(() => {
+    setText((current) => (Number(current || 0) === value ? current : String(value)));
+  }, [value]);
+  return [text, setText] as const;
+}
+
+function RequiredMark() {
+  return (
+    <>
+      <span aria-hidden="true" className="text-destructive">
+        *
+      </span>
+      <span className="sr-only"> (required)</span>
+    </>
+  );
 }
 
 export type ExistingPinBudgetItemSummary = Pick<
@@ -188,6 +236,10 @@ export function BudgetItemFormFields({
   }, [lov]);
 
   const lineTotal = calculateBudgetItemTotal(value.quantity, value.noOfDays, value.unitCost);
+  const [quantityText, setQuantityText] = useNumericText(value.quantity);
+  const [daysText, setDaysText] = useNumericText(value.noOfDays);
+  const [unitCostText, setUnitCostText] = useNumericText(value.unitCost);
+  const fieldId = (name: string) => `${idPrefix}-${name}`;
 
   const handleBudgetTypeChange = (nextType: string) => {
     onClearError('budgetType');
@@ -324,13 +376,13 @@ export function BudgetItemFormFields({
       {/* Row 1: Description */}
       <div className="space-y-1">
         <Label htmlFor={`${idPrefix}-description`} className="text-xs font-semibold">
-          Items / Description <span className="text-red-500">*</span>
+          Items / Description <RequiredMark />
         </Label>
         <Input
           id={`${idPrefix}-description`}
           autoFocus={autoFocusDescription}
           value={value.description}
-          aria-invalid={Boolean(errors.description)}
+          {...errorProps(fieldId('description'), errors.description)}
           onChange={(e) => {
             onClearError('description');
             onClearError('form');
@@ -340,19 +392,19 @@ export function BudgetItemFormFields({
           className={cn('h-9 text-sm', inputErrorClass(errors.description))}
           required
         />
-        <FieldError message={errors.description} />
+        <FieldError id={`${fieldId('description')}-error`} message={errors.description} />
       </div>
 
       {/* Row 2: Budget Type (LOV), Budget ID (Text), FORMS (LOV) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="space-y-1">
           <Label htmlFor={`${idPrefix}-budget-type`} className="text-xs font-semibold">
-            Budget Type <span className="text-red-500">*</span>
+            Budget Type <RequiredMark />
           </Label>
           <Select
             id={`${idPrefix}-budget-type`}
             value={value.budgetType}
-            aria-invalid={Boolean(errors.budgetType)}
+            {...errorProps(fieldId('budget-type'), errors.budgetType)}
             onChange={(e) => handleBudgetTypeChange(e.target.value)}
             className={cn('h-9 text-sm', inputErrorClass(errors.budgetType))}
           >
@@ -364,17 +416,17 @@ export function BudgetItemFormFields({
               </option>
             ))}
           </Select>
-          <FieldError message={errors.budgetType} />
+          <FieldError id={`${fieldId('budget-type')}-error`} message={errors.budgetType} />
         </div>
 
         <div className="space-y-1">
           <Label htmlFor={`${idPrefix}-budget-id`} className="text-xs font-semibold">
-            Budget ID <span className="text-red-500">*</span>
+            Budget ID <RequiredMark />
           </Label>
           <Input
             id={`${idPrefix}-budget-id`}
             value={value.budgetId}
-            aria-invalid={Boolean(errors.budgetId)}
+            {...errorProps(fieldId('budget-id'), errors.budgetId)}
             onChange={(e) => {
               onBudgetIdTouched();
               onClearError('budgetId');
@@ -385,12 +437,12 @@ export function BudgetItemFormFields({
             className={cn('h-9 text-sm font-mono', inputErrorClass(errors.budgetId))}
             required
           />
-          <FieldError message={errors.budgetId} />
+          <FieldError id={`${fieldId('budget-id')}-error`} message={errors.budgetId} />
         </div>
 
         <div className="space-y-1">
           <Label htmlFor={`${idPrefix}-forms`} className="text-xs font-semibold">
-            FORMS
+            Forms
           </Label>
           <Select
             id={`${idPrefix}-forms`}
@@ -418,24 +470,26 @@ export function BudgetItemFormFields({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="space-y-1">
             <Label htmlFor={`${idPrefix}-quantity`} className="text-xs font-semibold">
-              Quantity <span className="text-red-500">*</span>
+              Quantity <RequiredMark />
             </Label>
             <Input
               id={`${idPrefix}-quantity`}
               type="number"
               step="any"
               min={0}
-              value={value.quantity}
-              aria-invalid={Boolean(errors.quantity)}
+              inputMode="decimal"
+              value={quantityText}
+              {...errorProps(fieldId('quantity'), errors.quantity)}
               onChange={(e) => {
                 onClearError('quantity');
                 onClearError('form');
+                setQuantityText(e.target.value);
                 onChange((prev) => ({ ...prev, quantity: Number(e.target.value || 0) }));
               }}
               className={cn('h-9 text-sm font-mono', inputErrorClass(errors.quantity))}
               required
             />
-            <FieldError message={errors.quantity} />
+            <FieldError id={`${fieldId('quantity')}-error`} message={errors.quantity} />
           </div>
 
           <div className="space-y-1">
@@ -460,41 +514,48 @@ export function BudgetItemFormFields({
 
           <div className="space-y-1">
             <Label htmlFor={`${idPrefix}-days`} className="text-xs font-semibold">
-              No. of Days <span className="text-red-500">*</span>
+              No. of Days <RequiredMark />
             </Label>
             <Input
               id={`${idPrefix}-days`}
               type="number"
               step="any"
               min={0}
-              value={value.noOfDays}
-              aria-invalid={Boolean(errors.noOfDays)}
+              inputMode="decimal"
+              value={daysText}
+              {...errorProps(fieldId('days'), errors.noOfDays)}
               onChange={(e) => {
                 onClearError('noOfDays');
                 onClearError('form');
+                setDaysText(e.target.value);
                 onChange((prev) => ({ ...prev, noOfDays: Number(e.target.value || 0) }));
               }}
               className={cn('h-9 text-sm font-mono', inputErrorClass(errors.noOfDays))}
               required
             />
-            <FieldError message={errors.noOfDays} />
+            <FieldError id={`${fieldId('days')}-error`} message={errors.noOfDays} />
           </div>
 
           <div className="space-y-1">
             <Label htmlFor={`${idPrefix}-unit-cost`} className="text-xs font-semibold">
-              Unit Cost <span className="text-red-500">*</span>
+              Unit Cost <RequiredMark />
             </Label>
             <div className="relative">
-              <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground"
+              >
                 ₱
               </span>
               <Input
                 id={`${idPrefix}-unit-cost`}
                 type="number"
                 step="any"
-                value={value.unitCost}
+                inputMode="decimal"
+                value={unitCostText}
                 onChange={(e) => {
                   onClearError('form');
+                  setUnitCostText(e.target.value);
                   onChange((prev) => ({ ...prev, unitCost: Number(e.target.value || 0) }));
                 }}
                 className="h-9 pl-6 text-sm font-mono"
@@ -506,15 +567,15 @@ export function BudgetItemFormFields({
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/10 px-3 py-1.5 text-xs">
           <span>
-            Line Total:{' '}
-            <strong className="font-mono font-bold text-primary">
+            Line total:{' '}
+            <strong className="font-mono font-bold tabular-nums text-primary">
               ₱{formatCurrency(lineTotal)}
             </strong>
           </span>
           {projectedPinTotal !== undefined && (
             <span className="text-muted-foreground">
-              PIN Total:{' '}
-              <strong className="font-mono font-bold text-foreground">
+              PIN total:{' '}
+              <strong className="font-mono font-bold tabular-nums text-foreground">
                 ₱{formatCurrency(projectedPinTotal)}
               </strong>
             </span>
@@ -585,7 +646,7 @@ export function BudgetItemFormFields({
             type="checkbox"
             checked={saveToCatalog}
             onChange={(e) => onSaveToCatalogChange(e.target.checked)}
-            className="rounded border-input text-primary"
+            className="h-4 w-4 rounded border-input accent-primary"
           />
           <span>Save to Line Items catalog for reuse</span>
         </label>

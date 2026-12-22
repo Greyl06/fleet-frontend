@@ -204,14 +204,14 @@ export function RoleLandingPageSettings() {
 }
 
 const BADGE_COLOR_OPTIONS = [
-  { label: 'Violet', value: 'bg-violet-500/20 text-violet-400 border-violet-500/30' },
-  { label: 'Blue', value: 'bg-blue-500/20 text-blue-400 border-blue-500/30' },
-  { label: 'Cyan', value: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30' },
-  { label: 'Emerald', value: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' },
-  { label: 'Amber', value: 'bg-amber-500/20 text-amber-400 border-amber-500/30' },
-  { label: 'Orange', value: 'bg-orange-500/20 text-orange-400 border-orange-500/30' },
-  { label: 'Rose', value: 'bg-rose-500/20 text-rose-400 border-rose-500/30' },
-  { label: 'Slate', value: 'bg-slate-500/20 text-slate-400 border-slate-500/30' },
+  { label: 'Violet', value: 'bg-violet-500/20 text-violet-700 dark:text-violet-300 border-violet-500/30' },
+  { label: 'Blue', value: 'bg-blue-500/20 text-blue-700 dark:text-blue-300 border-blue-500/30' },
+  { label: 'Cyan', value: 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border-cyan-500/30' },
+  { label: 'Emerald', value: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' },
+  { label: 'Amber', value: 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/30' },
+  { label: 'Orange', value: 'bg-orange-500/20 text-orange-700 dark:text-orange-300 border-orange-500/30' },
+  { label: 'Rose', value: 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/30' },
+  { label: 'Slate', value: 'bg-slate-500/20 text-slate-700 dark:text-slate-300 border-slate-500/30' },
 ];
 
 type View = 'list' | 'edit' | 'permissions';
@@ -403,7 +403,7 @@ export function RolesManagementPage() {
 
   if (view === 'list') {
     return (
-      <div className="space-y-6 animate-fade-in">
+      <div className="space-y-6">
         <div className="flex items-center gap-2 bg-muted/40 p-0.5 rounded-lg w-fit">
           <button
             onClick={() => setView('list')}
@@ -529,7 +529,7 @@ export function RolesManagementPage() {
                     <span className="text-xs text-muted-foreground">/ {allPermissions.length}</span>
                     <div className="hidden md:flex h-1.5 w-20 bg-muted rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-primary rounded-full transition-all"
+                        className="h-full bg-primary rounded-full transition"
                         style={{
                           width: `${(role.permissions.length / allPermissions.length) * 100}%`,
                         }}
@@ -612,7 +612,7 @@ export function RolesManagementPage() {
 
   if (view === 'permissions') {
     return (
-      <div className="space-y-6 animate-fade-in">
+      <div className="space-y-6">
         <div className="flex items-center gap-2 bg-muted/40 p-0.5 rounded-lg w-fit">
           <button
             onClick={() => setView('list')}
@@ -781,7 +781,7 @@ export function RolesManagementPage() {
   const editingRole = editingId ? roles.find((r) => r.id === editingId) : null;
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6">
       {/* Header with back button */}
       <div className="flex items-center gap-3">
         <button
@@ -880,7 +880,7 @@ export function RolesManagementPage() {
                     type="button"
                     title={opt.label}
                     onClick={() => setForm({ ...form, color: opt.value })}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all ${opt.value} ${
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${opt.value} ${
                       form.color === opt.value
                         ? 'ring-2 ring-white/40 scale-105'
                         : 'opacity-70 hover:opacity-100'
@@ -951,7 +951,7 @@ export function RolesManagementPage() {
               </div>
               <div className="h-2 bg-muted rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-primary rounded-full transition-all duration-300"
+                  className="h-full bg-primary rounded-full transition-[width] duration-200 ease-out"
                   style={{ width: `${(form.permissions.length / allPermissions.length) * 100}%` }}
                 />
               </div>
@@ -1013,7 +1013,7 @@ export function RolesManagementPage() {
                   >
                     <div className="flex items-center gap-2.5">
                       <div
-                        className={`h-4 w-4 rounded flex items-center justify-center border transition-all ${
+                        className={`h-4 w-4 rounded flex items-center justify-center border transition ${
                           allGroupSelected
                             ? 'bg-primary border-primary'
                             : someGroupSelected
@@ -1049,14 +1049,14 @@ export function RolesManagementPage() {
                               togglePermission(perm);
                             }
                           }}
-                          className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg cursor-pointer transition-all hover:bg-muted/50 select-none ${
+                          className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg cursor-pointer transition hover:bg-muted/50 select-none ${
                             isSelected
                               ? 'bg-primary/5 border border-primary/20'
                               : 'border border-transparent'
                           }`}
                         >
                           <div
-                            className={`h-4 w-4 rounded flex items-center justify-center border transition-all shrink-0 ${
+                            className={`h-4 w-4 rounded flex items-center justify-center border transition shrink-0 ${
                               isSelected
                                 ? 'bg-primary border-primary'
                                 : 'border-border bg-transparent'

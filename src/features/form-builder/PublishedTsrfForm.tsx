@@ -179,7 +179,7 @@ export function PublishedTsrfForm({ onSubmit }: PublishedTsrfFormProps) {
   // Case 2: New Request Route -> /tsrf/new
   if (id === 'new') {
     return (
-      <div className="space-y-6 animate-fade-in">
+      <div className="space-y-6">
         {/* Navigation & Header */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border/50 pb-4">
           <div className="space-y-1">
@@ -212,9 +212,9 @@ export function PublishedTsrfForm({ onSubmit }: PublishedTsrfFormProps) {
             return (
               <div
                 role="alert"
-                className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-foreground shadow-xs animate-fade-in"
+                className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-foreground shadow-xs"
               >
-                <div className="rounded-lg bg-amber-500/20 p-2 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
+                <div className="rounded-lg bg-amber-500/20 p-2 text-amber-800 dark:text-amber-400 shrink-0 mt-0.5">
                   <AlertTriangle className="h-5 w-5" />
                 </div>
                 <div className="space-y-1">
@@ -253,8 +253,8 @@ export function PublishedTsrfForm({ onSubmit }: PublishedTsrfFormProps) {
                   </strong>
                 </span>
               </div>
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                 On-Time Window Open
               </span>
             </div>

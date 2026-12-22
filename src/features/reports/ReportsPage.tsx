@@ -130,7 +130,7 @@ export function SearchableFormSelect({
       </select>
 
       {isOpen && (
-        <div className="absolute left-0 top-full mt-1 w-full min-w-[260px] max-w-[340px] z-50 rounded-xl border border-border bg-popover shadow-xl animate-fade-in overflow-hidden">
+        <div className="absolute left-0 top-full mt-1 w-full min-w-[260px] max-w-[340px] z-50 rounded-xl border border-border bg-popover shadow-xl animate-pop-in overflow-hidden">
           <div className="p-2 border-b border-border/80 bg-muted/30">
             <div className="relative flex items-center">
               <Search className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
@@ -366,7 +366,7 @@ export function ReportsPage() {
   const pageCount = Math.max(1, Math.ceil((report?.meta.total ?? 0) / 25));
 
   return (
-    <div className="space-y-5 animate-fade-in min-w-0">
+    <div className="space-y-5 min-w-0">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div>
           <h1 className="text-2xl font-bold">Reports</h1>
@@ -659,7 +659,7 @@ export function ReportsPage() {
                       </td>
                       <td className="p-3">
                         <span
-                          className={row.isLate ? 'text-amber-600 font-medium' : 'text-emerald-600'}
+                          className={row.isLate ? 'text-amber-800 dark:text-amber-400 font-medium' : 'text-emerald-700 dark:text-emerald-400'}
                         >
                           {row.isLate ? 'Late' : 'On time'}
                         </span>
@@ -738,7 +738,7 @@ export function ReportsPage() {
                             row.severity === 'critical'
                               ? 'text-destructive'
                               : row.severity === 'warning'
-                                ? 'text-amber-600'
+                                ? 'text-amber-800 dark:text-amber-400'
                                 : 'text-muted-foreground'
                           }
                         >

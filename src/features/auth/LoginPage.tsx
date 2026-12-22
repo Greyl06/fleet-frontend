@@ -163,31 +163,31 @@ export function LoginPage() {
           role: 'System Admin',
           email: 'admin@hulma.com',
           password: 'admin123',
-          color: 'text-violet-400',
+          color: 'text-violet-700 dark:text-violet-300',
         },
         {
           role: 'Fleet Manager',
           email: 'marco.reyes@hulma.com',
           password: 'fleet123',
-          color: 'text-blue-400',
+          color: 'text-blue-700 dark:text-blue-300',
         },
         {
           role: 'Finance Manager',
           email: 'sandra.cruz@hulma.com',
           password: 'finance123',
-          color: 'text-emerald-400',
+          color: 'text-emerald-700 dark:text-emerald-300',
         },
         {
           role: 'Procurement Officer',
           email: 'jose.lim@hulma.com',
           password: 'procure123',
-          color: 'text-amber-400',
+          color: 'text-amber-800 dark:text-amber-300',
         },
         {
           role: 'Dept. Requester',
           email: 'ana.santos@hulma.com',
           password: 'request123',
-          color: 'text-orange-400',
+          color: 'text-orange-700 dark:text-orange-300',
         },
       ]
     : [];
@@ -196,8 +196,8 @@ export function LoginPage() {
     <div className="min-h-screen bg-background flex items-center justify-center p-4 relative overflow-hidden">
       {/* Background gradient orbs */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-40 -left-40 w-96 h-96 bg-primary/10 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-primary/5 rounded-full blur-3xl animate-pulse delay-1000" />
+        <div className="absolute -top-40 -left-40 w-96 h-96 bg-primary/10 rounded-full blur-3xl" />
+        <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-primary/5 rounded-full blur-3xl" />
       </div>
 
       <div className="w-full max-w-4xl grid md:grid-cols-2 gap-8 relative z-10">
@@ -275,7 +275,7 @@ export function LoginPage() {
             !notice && (
               <div
                 role="status"
-                className="mb-4 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center gap-2 text-sm text-amber-600 dark:text-amber-400"
+                className="mb-4 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center gap-2 text-sm text-amber-800 dark:text-amber-400"
               >
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{sessionNotice}</span>
@@ -523,7 +523,7 @@ export function LoginPage() {
                   className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg border border-dashed border-border bg-card/50 hover:bg-accent text-muted-foreground hover:text-foreground transition-colors text-xs font-medium group"
                 >
                   <span className="flex items-center gap-2">
-                    <Sparkles className="h-3.5 w-3.5 text-primary group-hover:scale-110 transition-transform" />
+                    <Sparkles className="h-3.5 w-3.5 text-primary" />
                     Quick Access — Show Demo Accounts
                   </span>
                   <ChevronDown className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-transform group-hover:translate-y-0.5" />

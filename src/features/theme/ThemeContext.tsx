@@ -50,7 +50,7 @@ export const DEFAULT_DARK_VARS: ThemeVars = {
   primaryForeground: { h: 222, s: 47, l: 11 },
   secondary: { h: 217, s: 33, l: 17 },
   muted: { h: 217, s: 28, l: 16 },
-  mutedForeground: { h: 215, s: 20, l: 58 },
+  mutedForeground: { h: 215, s: 20, l: 62 },
   border: { h: 217, s: 24, l: 20 },
   accent: { h: 217, s: 28, l: 16 },
   radius: 8,
@@ -66,12 +66,47 @@ export const DEFAULT_LIGHT_VARS: ThemeVars = {
   primaryForeground: { h: 210, s: 40, l: 98 },
   secondary: { h: 215, s: 28, l: 93 },
   muted: { h: 215, s: 25, l: 93 },
-  mutedForeground: { h: 215, s: 20, l: 43 },
+  mutedForeground: { h: 215, s: 19, l: 40 },
   border: { h: 216, s: 20, l: 88 },
   accent: { h: 215, s: 25, l: 93 },
   radius: 8,
   fontSans: 'Inter',
 };
+
+/**
+ * Form-control boundary derived from the divider colour: dividers stay quiet, while inputs
+ * need 3:1 against the surface (WCAG 1.4.11). Defaults give 216 20% 88% -> 58% (light)
+ * and 217 24% 20% -> 45% (dark).
+ */
+function inputBoundary(border: HSLColor, isDark: boolean): HSLColor {
+  const l = isDark ? Math.min(Math.max(border.l + 25, 42), 60) : Math.max(Math.min(border.l - 30, 60), 35);
+  return { h: border.h, s: Math.min(border.s, 16), l };
+}
+
+const THEME_STORAGE_KEY = 'fleet_theme';
+
+function systemPrefersLight(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: light)').matches
+  );
+}
+
+/**
+ * Switch theme classes without ~350 colour transitions cross-fading while everything else
+ * snaps: transitions are off for exactly one frame.
+ */
+function applyThemeClass(theme: Theme) {
+  const root = document.documentElement;
+  root.classList.add('theme-switching');
+  root.classList.toggle('dark', theme === 'dark');
+  root.classList.toggle('light', theme === 'light');
+  root.style.colorScheme = theme;
+  // Force the new styles to apply before transitions come back.
+  void root.offsetWidth;
+  requestAnimationFrame(() => root.classList.remove('theme-switching'));
+}
 
 export function applyThemeVariables(vars: Partial<ThemeVars>, mode: 'dark' | 'light') {
   if (typeof document === 'undefined') return;
@@ -95,7 +130,7 @@ export function applyThemeVariables(vars: Partial<ThemeVars>, mode: 'dark' | 'li
       ${vars.secondary ? `--secondary: ${hsl(vars.secondary)};` : ''}
       ${vars.muted ? `--muted: ${hsl(vars.muted)};` : ''}
       ${vars.mutedForeground ? `--muted-foreground: ${hsl(vars.mutedForeground)};` : ''}
-      ${vars.border ? `--border: ${hsl(vars.border)}; --input: ${hsl(vars.border)};` : ''}
+      ${vars.border ? `--border: ${hsl(vars.border)}; --input: ${hsl(inputBoundary(vars.border, isDark))};` : ''}
       ${vars.accent ? `--accent: ${hsl(vars.accent)}; --accent-foreground: ${hsl(vars.foreground || { h: 0, s: 0, l: 100 })};` : ''}
       ${vars.radius !== undefined ? `--radius: ${vars.radius / 16}rem;` : ''}
     }
@@ -137,15 +172,24 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  // Individual user preference for Dark vs Light mode (stored locally, not forced by admin)
+  // Individual user preference for Dark vs Light mode (stored locally, not forced by admin).
+  // Until the user picks one, follow the operating system's setting.
+  const [hasExplicitChoice, setHasExplicitChoice] = useState<boolean>(() => {
+    try {
+      const saved = safeStorage.getItem(THEME_STORAGE_KEY);
+      return saved === 'light' || saved === 'dark';
+    } catch {
+      return false;
+    }
+  });
   const [theme, setThemeState] = useState<Theme>(() => {
     try {
-      const saved = safeStorage.getItem('fleet_theme') as Theme | null;
+      const saved = safeStorage.getItem(THEME_STORAGE_KEY) as Theme | null;
       if (saved === 'light' || saved === 'dark') return saved;
     } catch {
-      // Fallback silently to dark theme
+      // Fall through to the system preference
     }
-    return 'dark';
+    return systemPrefersLight() ? 'light' : 'dark';
   });
 
   const [systemTheme, setSystemTheme] = useState<SystemThemeData | null>(null);
@@ -182,22 +226,30 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   // 2. React to user changing light vs dark mode
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-      root.classList.remove('light');
-    } else {
-      root.classList.remove('dark');
-      root.classList.add('light');
-    }
-    safeStorage.setItem('fleet_theme', theme);
+    applyThemeClass(theme);
   }, [theme]);
 
-  const setTheme = useCallback((t: Theme) => setThemeState(t), []);
-  const toggleTheme = useCallback(
-    () => setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark')),
-    [],
-  );
+  // 3. Persist only an explicit choice; otherwise keep following the OS setting live.
+  useEffect(() => {
+    if (hasExplicitChoice) {
+      safeStorage.setItem(THEME_STORAGE_KEY, theme);
+      return;
+    }
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = () => setThemeState(query.matches ? 'light' : 'dark');
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, [hasExplicitChoice, theme]);
+
+  const setTheme = useCallback((t: Theme) => {
+    setHasExplicitChoice(true);
+    setThemeState(t);
+  }, []);
+  const toggleTheme = useCallback(() => {
+    setHasExplicitChoice(true);
+    setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
   const value = useMemo(
     () => ({ theme, toggleTheme, setTheme, systemTheme, isLoadingTheme, refreshTheme }),
     [theme, toggleTheme, setTheme, systemTheme, isLoadingTheme, refreshTheme],

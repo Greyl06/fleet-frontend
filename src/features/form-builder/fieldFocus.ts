@@ -1,3 +1,5 @@
+import { scrollBehavior } from '@/lib/motion';
+
 /** Field wrappers in FormRenderer carry these attributes so errors can be located in the DOM. */
 export const FIELD_PATH_ATTRIBUTE = 'data-field-path';
 export const FIELD_INVALID_ATTRIBUTE = 'data-field-invalid';
@@ -13,7 +15,7 @@ export function fieldDomId(path: string, fieldKey: string): string {
 function focusWithin(wrapper: HTMLElement): void {
   const target = wrapper.querySelector<HTMLElement>(FOCUSABLE) ?? wrapper;
   if (typeof wrapper.scrollIntoView === 'function') {
-    wrapper.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    wrapper.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
   }
   target.focus({ preventScroll: true });
 }

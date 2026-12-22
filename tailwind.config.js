@@ -1,6 +1,10 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   darkMode: ['class'],
+  // hover: styles only apply on devices that can really hover (no sticky hover after a tap).
+  future: {
+    hoverOnlyWhenSupported: true,
+  },
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}', './components/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
@@ -50,6 +54,29 @@ module.exports = {
           DEFAULT: 'hsl(var(--info))',
           foreground: 'hsl(var(--info-foreground))',
         },
+      },
+      // Classes the codebase already uses that Tailwind 3.4 does not ship (they compiled to nothing).
+      boxShadow: {
+        '2xs': '0 1px 0 0 rgb(0 0 0 / 0.03)',
+        xs: '0 1px 2px 0 rgb(0 0 0 / 0.05)',
+      },
+      backdropBlur: {
+        xs: '2px',
+      },
+      opacity: {
+        3: '0.03',
+        8: '0.08',
+      },
+      // Motion tokens (Emil Kowalski's curves); the values live in index.css.
+      transitionTimingFunction: {
+        out: 'var(--ease-out)',
+        'in-out': 'var(--ease-in-out)',
+        drawer: 'var(--ease-drawer)',
+      },
+      transitionDuration: {
+        press: 'var(--duration-press)',
+        pop: 'var(--duration-pop)',
+        modal: 'var(--duration-modal)',
       },
       borderRadius: {
         lg: 'var(--radius)',

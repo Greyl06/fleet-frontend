@@ -1,6 +1,8 @@
+// @vitest-environment jsdom
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { ActivityLogPage } from '../src/features/activity/ActivityLogPage';
 import type { ActivityLogEntry } from '../src/features/activity/ActivityLogContext';
 
@@ -139,12 +141,22 @@ describe('ActivityLogPage', () => {
     expect(html).toContain('log entries');
   });
 
-  it('renders empty state when there are no logs', () => {
+  afterEach(() => cleanup());
+
+  it('shows a loading skeleton, not the empty state, before the first load finishes', () => {
     currentMockLogs = [];
     const html = renderToStaticMarkup(<ActivityLogPage />);
 
-    expect(html).toContain('No log entries found');
-    expect(html).toContain('No activity logged yet.');
+    expect(html).toContain('Loading activity history');
+    expect(html).not.toContain('No activity logged yet.');
+  });
+
+  it('renders empty state when there are no logs', async () => {
+    currentMockLogs = [];
+    render(<ActivityLogPage />);
+
+    expect(await screen.findByText('No log entries found')).toBeTruthy();
+    expect(screen.getByText('No activity logged yet.')).toBeTruthy();
   });
 
   it('shows delete buttons and checkboxes for super admin', () => {
@@ -184,5 +196,19 @@ describe('ActivityLogPage', () => {
     expect(html).toContain('<option value="Created">Created</option>');
     expect(html).toContain('<option value="Login">Login</option>');
     expect(html).toContain('<option value="Updated">Updated</option>');
+  });
+
+  it('drops selected entries that a filter hides, so bulk delete only targets visible rows', async () => {
+    render(<ActivityLogPage />);
+    fireEvent.click(await screen.findByLabelText('Select entry Vehicle V-101'));
+    fireEvent.click(screen.getByLabelText('Select entry TSRF-2026-001'));
+    expect(screen.getByText(/2 of 4 log entries/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Filter by severity'), { target: { value: 'success' } });
+
+    expect(screen.getByText(/1 of 1 log entry/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Selected (1)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete entry' }));
+    expect(mockDeleteLogs).toHaveBeenCalledWith(['log-2']);
   });
 });

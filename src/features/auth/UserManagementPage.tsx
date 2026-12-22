@@ -299,7 +299,7 @@ export function UserManagementPage() {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6">
       <div
         role="tablist"
         aria-label="User management sections"
@@ -353,7 +353,7 @@ export function UserManagementPage() {
               {
                 label: 'Active',
                 value: users.filter((u) => u.isActive).length,
-                color: 'text-emerald-400',
+                color: 'text-emerald-700 dark:text-emerald-300',
               },
               {
                 label: 'Inactive',
@@ -452,7 +452,7 @@ export function UserManagementPage() {
                       variant={user.isActive ? 'default' : 'secondary'}
                       className={
                         user.isActive
-                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30 border'
+                          ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 border'
                           : ''
                       }
                     >

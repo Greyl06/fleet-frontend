@@ -30,13 +30,18 @@ import {
   Tag,
   GitCompare,
   Loader2,
+  AlertCircle,
+  CircleDot,
+  MoreHorizontal,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { scrollBehavior } from '@/lib/motion';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
+import { TabList, tabPanelProps } from '@/components/ui/tabs';
 import { FormRenderer } from './FormRenderer';
 import { TSRF_V1, TSRF_WORKFLOW } from './seed';
 import { useLov } from '@/features/lov';
@@ -234,7 +239,7 @@ export function parseFormBuilderPath(pathname: string): {
 
 export function FormBuilderLoadingSkeleton({ formKey }: { formKey: string }) {
   return (
-    <div className="space-y-4 animate-fade-in">
+    <div className="space-y-4">
       {/* Top Header Skeleton */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/60">
         <div className="flex items-center gap-2">
@@ -252,7 +257,7 @@ export function FormBuilderLoadingSkeleton({ formKey }: { formKey: string }) {
       <div className="relative overflow-hidden rounded-xl border border-border/80 bg-gradient-to-b from-card/80 to-muted/20 p-8 backdrop-blur-sm shadow-sm min-h-[460px] flex flex-col items-center justify-center">
         <div className="relative z-10 flex flex-col items-center text-center max-w-sm space-y-3.5">
           <div className="relative flex items-center justify-center">
-            <div className="absolute -inset-2 rounded-full bg-primary/20 blur-md animate-pulse" />
+            <div className="absolute -inset-2 rounded-full bg-primary/20 blur-md" />
             <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-card border border-primary/30 shadow-lg shadow-primary/10">
               <Loader2 className="h-7 w-7 text-primary animate-spin" />
             </div>
@@ -292,28 +297,187 @@ export function FormBuilderLoadingSkeleton({ formKey }: { formKey: string }) {
   );
 }
 
-export function FormBuilderTransitionOverlay({ target }: { target: 'design' | 'preview' }) {
+function formatSavedTime(date: Date): string {
+  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Persistent save state next to the Save button; a toast alone disappears too quickly. */
+function SaveStatusChip({
+  saving,
+  failed,
+  dirty,
+  lastSavedAt,
+  onRetry,
+}: {
+  saving: boolean;
+  failed: boolean;
+  dirty: boolean;
+  lastSavedAt: Date | null;
+  onRetry: () => void;
+}) {
+  const tone = saving
+    ? 'border-border bg-muted text-muted-foreground'
+    : failed
+      ? 'border-destructive/30 bg-destructive/10 text-destructive'
+      : dirty
+        ? 'border-warning/30 bg-warning/10 text-warning'
+        : 'border-success/30 bg-success/10 text-success';
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-md animate-fade-in transition-all duration-200">
-      <div className="relative mx-4 flex max-w-sm flex-col items-center rounded-2xl border border-primary/25 bg-card/95 p-6 text-center shadow-2xl shadow-primary/10">
-        <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 border border-primary/30 mb-3.5">
-          <Loader2 className="h-7 w-7 text-primary animate-spin" />
-          <div className="absolute -inset-1 rounded-2xl bg-primary/20 blur-sm -z-10 animate-pulse" />
-        </div>
+    <span className="inline-flex items-center gap-1">
+      <span
+        role="status"
+        className={cn(
+          'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium tabular-nums whitespace-nowrap',
+          tone,
+        )}
+      >
+        {saving ? (
+          <>
+            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+            Saving…
+          </>
+        ) : failed ? (
+          <>
+            <AlertCircle className="h-3 w-3" aria-hidden="true" />
+            Autosave failed
+          </>
+        ) : dirty ? (
+          <>
+            <CircleDot className="h-3 w-3" aria-hidden="true" />
+            Unsaved changes
+          </>
+        ) : (
+          <>
+            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+            {lastSavedAt ? `Saved · ${formatSavedTime(lastSavedAt)}` : 'Saved'}
+          </>
+        )}
+      </span>
+      {failed && !saving && (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="h-7 px-1.5 text-xs text-destructive"
+          onClick={onRetry}
+        >
+          Retry
+        </Button>
+      )}
+    </span>
+  );
+}
 
-        <h4 className="text-sm font-semibold text-foreground tracking-tight">
-          {target === 'design' ? 'Switching to Form Studio' : 'Launching Preview Mode'}
-        </h4>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {target === 'design'
-            ? 'Restoring design canvas, component palette, and property controls...'
-            : 'Rendering form preview with role and stage permissions...'}
-        </p>
+interface HeaderMoreAction {
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  onSelect: () => void;
+  destructive?: boolean;
+  disabled?: boolean;
+  separatorBefore?: boolean;
+}
 
-        <div className="mt-4 w-40 h-1.5 rounded-full bg-muted overflow-hidden relative">
-          <div className="absolute inset-y-0 w-2/3 bg-gradient-to-r from-primary/50 via-primary to-primary/50 rounded-full animate-pulse" />
+/**
+ * Disclosure for secondary header actions (rename, tag, import/export, delete). Escape or an outside
+ * click closes it; focus returns to the trigger so dialogs opened from it restore focus correctly.
+ */
+function HeaderMoreMenu({ actions }: { actions: HeaderMoreAction[] }) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuId = React.useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const items = () =>
+      Array.from(
+        containerRef.current?.querySelectorAll<HTMLButtonElement>('[data-more-item]:not(:disabled)') ??
+          [],
+      );
+    items()[0]?.focus();
+    const onPointerDown = (event: PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      const list = items();
+      if (list.length === 0) return;
+      event.preventDefault();
+      const index = list.indexOf(document.activeElement as HTMLButtonElement);
+      const next =
+        event.key === 'ArrowDown'
+          ? (index + 1) % list.length
+          : (index - 1 + list.length) % list.length;
+      list[next]?.focus();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <Button
+        ref={triggerRef}
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-9 gap-1.5 text-xs"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+        More
+      </Button>
+      {open && (
+        <div
+          id={menuId}
+          className="animate-pop-in absolute right-0 top-full z-40 mt-1 w-56 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+          style={{ '--pop-origin': 'top right' } as React.CSSProperties}
+        >
+          <ul className="space-y-0.5">
+            {actions.map((action) => {
+              const Icon = action.icon;
+              return (
+                <li key={action.label}>
+                  {action.separatorBefore && (
+                    <div role="separator" className="my-1 h-px bg-border" />
+                  )}
+                  <button
+                    type="button"
+                    data-more-item
+                    disabled={action.disabled}
+                    onClick={() => {
+                      setOpen(false);
+                      triggerRef.current?.focus();
+                      action.onSelect();
+                    }}
+                    className={cn(
+                      'flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+                      action.destructive
+                        ? 'text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10'
+                        : 'text-foreground hover:bg-muted focus-visible:bg-muted',
+                    )}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {action.label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -384,21 +548,9 @@ export function FormBuilderPage() {
   const [activeTab, setActiveTab] = useState<'canvas' | 'design' | 'workflow' | 'permissions'>(
     'canvas',
   );
-  const [isPermissionsTabLoading, setIsPermissionsTabLoading] = useState(false);
   const handleTabChange = useCallback(
-    (nextTab: 'canvas' | 'design' | 'workflow' | 'permissions') => {
-      if (nextTab === activeTab) return;
-      if (nextTab === 'permissions') {
-        setIsPermissionsTabLoading(true);
-        setActiveTab('permissions');
-        window.setTimeout(() => {
-          setIsPermissionsTabLoading(false);
-        }, 260);
-      } else {
-        setActiveTab(nextTab);
-      }
-    },
-    [activeTab],
+    (nextTab: 'canvas' | 'design' | 'workflow' | 'permissions') => setActiveTab(nextTab),
+    [],
   );
   const [sidebarTab, setSidebarTab] = useState<'palette' | 'outline'>('palette');
   const [paletteSearch, setPaletteSearch] = useState('');
@@ -409,6 +561,8 @@ export function FormBuilderPage() {
   const [mobileStudioView, setMobileStudioView] = useState<'canvas' | 'palette' | 'properties'>(
     'canvas',
   );
+  // Between 1024px and 1536px the palette and the inspector share one column.
+  const [desktopSidePanel, setDesktopSidePanel] = useState<'palette' | 'properties'>('properties');
   const [isDeletingDraft, setIsDeletingDraft] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showRetireConfirmModal, setShowRetireConfirmModal] = useState(false);
@@ -431,14 +585,13 @@ export function FormBuilderPage() {
   const selectFieldAndScroll = (fieldId: string) => {
     setSelectedId(fieldId);
     setShowAdvancedFieldKey(false);
+    setDesktopSidePanel('properties');
     if (window.innerWidth < 1024) {
       setMobileStudioView('properties');
     }
-    propertiesPanelRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' });
+    propertiesPanelRef.current?.scrollTo?.({ top: 0 });
   };
   const [preview, setPreview] = useState(() => Boolean(routeRole && routeStage));
-  const [isTransitioningView, setIsTransitioningView] = useState(false);
-  const [transitionTarget, setTransitionTarget] = useState<'design' | 'preview'>('design');
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverSectionId, setDragOverSectionId] = useState<string | null>(null);
   const [definitionId, setDefinitionId] = useState<string | null>(null);
@@ -465,6 +618,9 @@ export function FormBuilderPage() {
   const [isUpdatingFormName, setIsUpdatingFormName] = useState(false);
   const [isUpdatingVersionName, setIsUpdatingVersionName] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Drives the persistent save-status chip (the toast alone disappears).
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const [autosaveFailedRevision, setAutosaveFailedRevision] = useState<number | null>(null);
 
   const {
     availableForms,
@@ -636,22 +792,12 @@ export function FormBuilderPage() {
     }
     const stageId =
       selectedPermissionStage?.id ?? workflow.initialStage ?? workflow.stages[0]?.id ?? '';
-    setTransitionTarget('preview');
-    setIsTransitioningView(true);
     navigate(previewUrl(permissionRole, stageId));
-    window.setTimeout(() => {
-      setPreview(true);
-      setIsTransitioningView(false);
-    }, 280);
+    setPreview(true);
   };
   const leavePreview = () => {
-    setTransitionTarget('design');
-    setIsTransitioningView(true);
     navigate(routeVersion ? `${basePath}/versions/${routeVersion}` : basePath);
-    window.setTimeout(() => {
-      setPreview(false);
-      setIsTransitioningView(false);
-    }, 280);
+    setPreview(false);
   };
   const selectVersion = (version: string) => {
     if (saving || editRevision > savedRevisionRef.current) {
@@ -858,6 +1004,8 @@ export function FormBuilderPage() {
 
       savedRevisionRef.current = Math.max(savedRevisionRef.current, revision);
       autosaveErrorRevisionRef.current = null;
+      setAutosaveFailedRevision(null);
+      setLastSavedAt(new Date());
 
       dispatchEditorHistory({
         type: 'replace-present',
@@ -894,6 +1042,7 @@ export function FormBuilderPage() {
       const detail = error instanceof Error ? error.message : 'Unable to save draft.';
       if (automatic) {
         autosaveErrorRevisionRef.current = revision;
+        setAutosaveFailedRevision(revision);
         toastError(`Autosave failed: ${detail}`);
       } else {
         toastError(detail);
@@ -957,7 +1106,9 @@ export function FormBuilderPage() {
     if (selectedId === fieldId) {
       setSelectedId('');
     }
-    toastSuccess(removedFieldLabel ? `Field "${removedFieldLabel}" removed.` : 'Field removed.');
+    toastSuccess(
+      `${removedFieldLabel ? `Field "${removedFieldLabel}"` : 'Field'} removed. Press Undo (Ctrl+Z) to restore it.`,
+    );
   };
 
   const publish = async (
@@ -1113,7 +1264,7 @@ export function FormBuilderPage() {
     window.setTimeout(() => {
       const section = document.getElementById(`section-${target.sectionId}`);
       if (section && typeof section.scrollIntoView === 'function') {
-        section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        section.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
       }
     }, 0);
   };
@@ -1487,7 +1638,7 @@ export function FormBuilderPage() {
     if (window.innerWidth < 1024) {
       setMobileStudioView('canvas');
     }
-    propertiesPanelRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' });
+    propertiesPanelRef.current?.scrollTo?.({ top: 0 });
   };
 
   const duplicateField = (fieldId: string) => {
@@ -1519,7 +1670,7 @@ export function FormBuilderPage() {
       if (createdField) {
         setSelectedId((createdField as FormField).id);
         setShowAdvancedFieldKey(false);
-        propertiesPanelRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' });
+        propertiesPanelRef.current?.scrollTo?.({ top: 0 });
       }
       return { ...current, sections: newSections };
     });
@@ -1656,7 +1807,7 @@ export function FormBuilderPage() {
     ) {
       setSelectedId('');
     }
-    toastSuccess(`Section "${sectionTitle}" removed.`);
+    toastSuccess(`Section "${sectionTitle}" removed. Press Undo (Ctrl+Z) to restore it.`);
   };
 
   const removeSection = (id: string) => {
@@ -1743,14 +1894,21 @@ export function FormBuilderPage() {
     }
   };
 
+  const publishDisabledReason = saving
+    ? 'Wait for the draft to finish saving.'
+    : definition.status === 'published'
+      ? 'This version is already published. Edit the form to start a new draft.'
+      : editRevision > savedRevisionRef.current
+        ? 'Save your changes before publishing.'
+        : null;
+
   if (!isDefinitionLoaded) {
     return <FormBuilderLoadingSkeleton formKey={activeFormKey} />;
   }
 
   if (preview)
     return (
-      <div className="space-y-4 animate-fade-in relative">
-        {isTransitioningView && <FormBuilderTransitionOverlay target={transitionTarget} />}
+      <div className="space-y-4 relative">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold">Preview: {definition.name}</h1>
           <Button variant="outline" onClick={leavePreview}>
@@ -1829,137 +1987,75 @@ export function FormBuilderPage() {
     );
 
   return (
-    <div className="space-y-4 animate-fade-in relative">
-      {isTransitioningView && <FormBuilderTransitionOverlay target={transitionTarget} />}
+    <div className="space-y-4 relative">
       {/* Forms Directory & Switcher Navigation Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/60">
-        <div className="flex flex-wrap items-center gap-2">
+        <nav aria-label="Form directory" className="flex min-w-0 flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={() => setFormsDirectoryOpen(true)}
-            className="h-8 gap-2 px-3 text-xs font-semibold border-border/80 bg-background hover:bg-muted/60 shadow-sm"
+            className="h-8 gap-2 px-3 text-xs font-semibold"
             title="Browse all forms in directory"
           >
-            <FolderKanban className="h-3.5 w-3.5 text-primary" />
+            <FolderKanban className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             <span>All Forms</span>
-            <span className="inline-flex items-center justify-center rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary border border-primary/20">
+            <span className="inline-flex items-center justify-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary border border-primary/20">
               {allFormsList.length}
             </span>
           </Button>
 
-          <span className="text-muted-foreground/40 font-light">/</span>
+          <span aria-hidden="true" className="text-muted-foreground/60">
+            /
+          </span>
 
-          <div className="inline-flex items-center gap-2 rounded-lg border border-border/80 bg-muted/40 px-3 py-1 text-xs">
+          <div className="inline-flex min-w-0 items-center gap-2 rounded-lg border border-border/80 bg-muted/40 px-3 py-1 text-xs">
             <span className="font-semibold text-foreground max-w-[200px] sm:max-w-xs truncate">
               {definition.name}
             </span>
-            <span className="font-mono text-[10px] text-muted-foreground bg-background px-1.5 py-0.5 rounded border border-border/50">
+            <span className="font-mono text-xs text-muted-foreground bg-background px-1.5 py-0.5 rounded border border-border/50">
               {definition.key}
             </span>
           </div>
-        </div>
+        </nav>
 
-        <Button
-          type="button"
-          size="sm"
-          onClick={openNewFormModal}
-          className="h-8 gap-1.5 px-3 text-xs font-semibold shadow-sm bg-primary text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus className="h-3.5 w-3.5" />
+        <Button type="button" size="sm" onClick={openNewFormModal} className="h-8 gap-1.5 px-3 text-xs">
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           New Form
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold">{definition.name}</h1>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => {
-                setEditingFormName(definition.name);
-                setShowRenameFormModal(true);
-              }}
-              title="Rename Master Form Template"
-            >
-              <Edit3 className="mr-1.5 h-3.5 w-3.5 text-primary" />
-              Rename Form
-            </Button>
-            {definition.key !== 'tsrf' && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 px-2.5 text-xs text-red-600 border-red-500/30 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:border-red-500/30 dark:hover:bg-red-950/30"
-                onClick={() => {
-                  const target = availableForms.find((f) => f.key === definition.key) ?? {
-                    id: definition.key,
-                    key: definition.key,
-                    name: definition.name,
-                    versionCount: availableVersions.length || 1,
-                    publishedVersion: publishedBaseline?.version ?? null,
-                    publishedVersionName: definition.versionName ?? null,
-                    hasDraft: Boolean(draftVersionId),
-                    latestVersion: definition.version ?? 1,
-                  };
-                  setFormToDelete(target);
-                }}
-                title="Delete Form Template"
-              >
-                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-                Delete Form
-              </Button>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mt-1">
-            {/* <span className="font-mono font-medium px-2 py-0.5 rounded-md bg-muted text-foreground border border-border/60">
-              v{definition.version ?? 'draft'}
-            </span> */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight break-words">{definition.name}</h1>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <Badge
-              variant="outline"
-              className={`text-[10px] font-semibold capitalize ${
+              variant={
                 definition.status === 'published'
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                  ? 'success-soft'
                   : definition.status === 'draft'
-                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                    : 'border-muted-foreground/30 bg-muted text-muted-foreground'
-              }`}
+                    ? 'warning-soft'
+                    : 'neutral'
+              }
+              className="text-xs font-semibold capitalize"
             >
               {definition.status}
             </Badge>
             {definition.versionName && (
               <span className="inline-flex items-center gap-1 font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-md text-xs border border-primary/20">
-                <Tag className="h-3 w-3" />
+                <Tag className="h-3 w-3" aria-hidden="true" />
                 {definition.versionName}
               </span>
             )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
-              onClick={() => {
-                setEditingVersionName(definition.versionName ?? '');
-                setShowEditVersionNameModal(true);
-              }}
-              title="Set friendly release name for this version"
-            >
-              <Tag className="h-3 w-3" />
-              {definition.versionName ? 'Edit Label' : 'Tag Release'}
-            </Button>
           </div>
         </div>
 
-        {/* Studio Command Toolbar */}
+        {/* Studio Command Toolbar: primary actions stay visible, the rest live under "More". */}
         <div className="flex flex-wrap items-center gap-2">
           {/* Version Picker & Activation */}
           {availableVersions.length > 0 && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <label htmlFor="form-version" className="sr-only">
                 Form version
               </label>
@@ -1967,7 +2063,7 @@ export function FormBuilderPage() {
                 id="form-version"
                 value={routeVersion ?? 'working'}
                 onChange={(event) => selectVersion(event.target.value)}
-                className="text-xs h-9 min-w-[210px] bg-background border-border/70"
+                className="text-xs h-9 w-full min-w-[210px] sm:w-auto bg-background border-border/70"
               >
                 <option value="working">Current working version</option>
 
@@ -2018,17 +2114,17 @@ export function FormBuilderPage() {
                   size="sm"
                   onClick={() => setShowActivateVersionModal(true)}
                   disabled={isActivatingVersion || saving}
-                  className="h-9 gap-1.5 px-3 text-xs font-semibold text-emerald-700 border-emerald-600/40 bg-emerald-50/60 hover:bg-emerald-100 hover:text-emerald-800 dark:text-emerald-400 dark:border-emerald-500/40 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/40 shadow-xs"
+                  className="h-9 gap-1.5 px-3 text-xs font-semibold text-success border-success/40 hover:bg-success/10 hover:text-success"
                   title={`Set version v${definition.version} as the active live template`}
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Set as Active
                 </Button>
               )}
             </div>
           )}
 
-          <div className="h-5 w-px bg-border/60 hidden sm:block mx-0.5" />
+          <div aria-hidden="true" className="h-5 w-px bg-border/60 hidden sm:block mx-0.5" />
 
           {/* Canvas Tools */}
           <div className="flex items-center gap-1">
@@ -2038,7 +2134,7 @@ export function FormBuilderPage() {
               className="h-9 gap-1.5 text-xs font-medium"
               onClick={openPreview}
             >
-              <Eye className="h-3.5 w-3.5" />
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
               Preview
             </Button>
             <Button
@@ -2048,10 +2144,11 @@ export function FormBuilderPage() {
               className="h-9 w-9 text-muted-foreground hover:text-foreground"
               title="Undo (Ctrl+Z)"
               aria-label="Undo"
+              aria-keyshortcuts="Control+Z"
               disabled={editorHistory.past.length === 0}
               onClick={undoEdit}
             >
-              <Undo2 className="h-4 w-4" />
+              <Undo2 className="h-4 w-4" aria-hidden="true" />
             </Button>
             <Button
               type="button"
@@ -2060,26 +2157,60 @@ export function FormBuilderPage() {
               className="h-9 w-9 text-muted-foreground hover:text-foreground"
               title="Redo (Ctrl+Y)"
               aria-label="Redo"
+              aria-keyshortcuts="Control+Y"
               disabled={editorHistory.future.length === 0}
               onClick={redoEdit}
             >
-              <Redo2 className="h-4 w-4" />
+              <Redo2 className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
 
-          <div className="h-5 w-px bg-border/60 hidden sm:block mx-0.5" />
+          <div aria-hidden="true" className="h-5 w-px bg-border/60 hidden sm:block mx-0.5" />
 
-          {/* Import / Export */}
-          <div className="flex items-center gap-1">
+          {/* Save status, Save, Publish, overflow */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <SaveStatusChip
+              saving={saving}
+              failed={autosaveFailedRevision !== null && autosaveFailedRevision === editRevision}
+              dirty={editRevision > savedRevisionRef.current || !definitionId}
+              lastSavedAt={lastSavedAt}
+              onRetry={() => void saveDraft(false, editRevision)}
+            />
             <Button
-              variant="outline"
               size="sm"
-              className="h-9 gap-1.5 text-xs font-medium"
-              onClick={exportJson}
+              variant={
+                editRevision > savedRevisionRef.current || !definitionId ? 'default' : 'outline'
+              }
+              className="h-9 gap-1.5 text-xs"
+              onClick={() => void saveDraft()}
+              disabled={
+                saving ||
+                !isDefinitionLoaded ||
+                (Boolean(definitionId) && editRevision <= savedRevisionRef.current)
+              }
             >
-              <Download className="h-3.5 w-3.5" />
-              Export
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              Save Draft
             </Button>
+
+            <span title={publishDisabledReason ?? undefined} className="inline-flex">
+              <Button
+                size="sm"
+                className="h-9 gap-1.5 text-xs font-semibold"
+                onClick={() => void publish()}
+                disabled={Boolean(publishDisabledReason)}
+                aria-describedby={publishDisabledReason ? 'publish-disabled-reason' : undefined}
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                Publish
+              </Button>
+            </span>
+            {publishDisabledReason && (
+              <span id="publish-disabled-reason" className="sr-only">
+                {publishDisabledReason}
+              </span>
+            )}
+
             <input
               ref={importInputRef}
               type="file"
@@ -2088,69 +2219,67 @@ export function FormBuilderPage() {
               aria-label="Import form definition JSON"
               onChange={importJson}
             />
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 gap-1.5 text-xs font-medium"
-              onClick={() => importInputRef.current?.click()}
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Import
-            </Button>
-          </div>
-
-          <div className="h-5 w-px bg-border/60 hidden sm:block mx-0.5" />
-
-          {/* Actions & Lifecycle */}
-          <div className="flex items-center gap-1.5">
-            {definition.status === 'draft' && Boolean(draftVersionId) && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-9 gap-1.5 text-xs border-red-500/40 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-500/40 dark:text-red-400 dark:hover:bg-red-950/30"
-                onClick={() => setShowDeleteConfirm(true)}
-                disabled={saving || isDeletingDraft}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete Draft
-              </Button>
-            )}
-
-            <Button
-              size="sm"
-              variant={
-                editRevision > savedRevisionRef.current || !definitionId ? 'default' : 'outline'
-              }
-              className="h-9 gap-1.5 text-xs min-w-[88px]"
-              onClick={() => void saveDraft()}
-              disabled={
-                saving ||
-                !isDefinitionLoaded ||
-                (Boolean(definitionId) && editRevision <= savedRevisionRef.current)
-              }
-            >
-              <Save className="h-3.5 w-3.5" />
-              {saving
-                ? 'Saving...'
-                : editRevision > savedRevisionRef.current || !definitionId
-                  ? 'Save Draft'
-                  : 'Saved'}
-            </Button>
-
-            <Button
-              size="sm"
-              className="h-9 gap-1.5 text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm"
-              onClick={() => void publish()}
-              disabled={
-                saving ||
-                definition.status === 'published' ||
-                editRevision > savedRevisionRef.current
-              }
-            >
-              <Send className="h-3.5 w-3.5" />
-              Publish
-            </Button>
+            <HeaderMoreMenu
+              actions={[
+                {
+                  label: 'Rename Form',
+                  icon: Edit3,
+                  onSelect: () => {
+                    setEditingFormName(definition.name);
+                    setShowRenameFormModal(true);
+                  },
+                },
+                {
+                  label: definition.versionName ? 'Edit Release Label' : 'Tag Release',
+                  icon: Tag,
+                  onSelect: () => {
+                    setEditingVersionName(definition.versionName ?? '');
+                    setShowEditVersionNameModal(true);
+                  },
+                },
+                { label: 'Export JSON', icon: Download, onSelect: exportJson, separatorBefore: true },
+                {
+                  label: 'Import JSON',
+                  icon: Upload,
+                  onSelect: () => importInputRef.current?.click(),
+                },
+                ...(definition.status === 'draft' && Boolean(draftVersionId)
+                  ? [
+                      {
+                        label: 'Delete Draft',
+                        icon: Trash2,
+                        destructive: true,
+                        separatorBefore: true,
+                        disabled: saving || isDeletingDraft,
+                        onSelect: () => setShowDeleteConfirm(true),
+                      },
+                    ]
+                  : []),
+                ...(definition.key !== 'tsrf'
+                  ? [
+                      {
+                        label: 'Delete Form',
+                        icon: Trash2,
+                        destructive: true,
+                        separatorBefore: !(definition.status === 'draft' && Boolean(draftVersionId)),
+                        onSelect: () => {
+                          const target = availableForms.find((f) => f.key === definition.key) ?? {
+                            id: definition.key,
+                            key: definition.key,
+                            name: definition.name,
+                            versionCount: availableVersions.length || 1,
+                            publishedVersion: publishedBaseline?.version ?? null,
+                            publishedVersionName: definition.versionName ?? null,
+                            hasDraft: Boolean(draftVersionId),
+                            latestVersion: definition.version ?? 1,
+                          };
+                          setFormToDelete(target);
+                        },
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </div>
         </div>
       </div>
@@ -2280,133 +2409,70 @@ export function FormBuilderPage() {
       )}
 
       {/* Primary Builder Navigation */}
-      <div className="flex items-center gap-1.5 border-b border-border/80 pb-2 overflow-x-auto no-scrollbar">
-        <button
-          type="button"
-          onClick={() => handleTabChange('canvas')}
-          className={`flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg transition-all shrink-0 ${
-            activeTab === 'canvas'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
-          }`}
-        >
-          <Sliders className="h-4 w-4" />
-          <span>Form Canvas</span>
-          <span
-            className={`ml-1 rounded-full px-2 py-0.5 text-[11px] ${
-              activeTab === 'canvas'
-                ? 'bg-primary-foreground/20 text-primary-foreground'
-                : 'bg-muted text-muted-foreground'
-            }`}
-          >
-            {fields.length}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => handleTabChange('design')}
-          className={`flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg transition-all shrink-0 ${
-            activeTab === 'design'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
-          }`}
-        >
-          <LayoutTemplate className="h-4 w-4" />
-          <span>Form Design</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => handleTabChange('workflow')}
-          className={`flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg transition-all shrink-0 ${
-            activeTab === 'workflow'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
-          }`}
-        >
-          <GitBranch className="h-4 w-4" />
-          <span>Workflow & Stages</span>
-          <span
-            className={`ml-1 rounded-full px-2 py-0.5 text-[11px] ${
-              activeTab === 'workflow'
-                ? 'bg-primary-foreground/20 text-primary-foreground'
-                : 'bg-muted text-muted-foreground'
-            }`}
-          >
-            {workflow.stages.length}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => handleTabChange('permissions')}
-          className={`flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg transition-all shrink-0 ${
-            activeTab === 'permissions'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
-          }`}
-        >
-          <ShieldCheck className="h-4 w-4" />
-          <span>Stage Field Access</span>
-          {isPermissionsTabLoading && <Loader2 className="ml-1 h-3.5 w-3.5 animate-spin" />}
-        </button>
-      </div>
+      <TabList
+        label="Form builder sections"
+        idBase="form-builder"
+        value={activeTab}
+        onValueChange={handleTabChange}
+        items={[
+          { value: 'canvas', label: 'Form Canvas', icon: Sliders, count: fields.length },
+          { value: 'design', label: 'Form Design', icon: LayoutTemplate },
+          {
+            value: 'workflow',
+            label: 'Workflow & Stages',
+            icon: GitBranch,
+            count: workflow.stages.length,
+          },
+          { value: 'permissions', label: 'Stage Field Access', icon: ShieldCheck },
+        ]}
+      />
 
       {activeTab === 'canvas' && (
-        <>
-          {/* Mobile / Tablet Studio Switcher (Visible only below 1024px) */}
-          <div className="flex lg:hidden items-center justify-between gap-1 p-1 bg-muted/60 rounded-xl border border-border/70 mb-3">
-            <button
-              type="button"
-              onClick={() => setMobileStudioView('canvas')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs transition-all ${
-                mobileStudioView === 'canvas'
-                  ? 'bg-background text-foreground shadow-xs font-semibold'
-                  : 'text-muted-foreground hover:text-foreground font-medium'
-              }`}
-            >
-              <Sliders className="h-3.5 w-3.5" />
-              <span>Canvas</span>
-              <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px]">
-                {fields.length}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileStudioView('palette')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs transition-all ${
-                mobileStudioView === 'palette'
-                  ? 'bg-background text-foreground shadow-xs font-semibold'
-                  : 'text-muted-foreground hover:text-foreground font-medium'
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              <span>Components</span>
-              <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px]">
-                {PALETTE.length}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileStudioView('properties')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs transition-all ${
-                mobileStudioView === 'properties'
-                  ? 'bg-background text-foreground shadow-xs font-semibold'
-                  : 'text-muted-foreground hover:text-foreground font-medium'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Properties</span>
-              {selectedField && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
-            </button>
-          </div>
+        <div {...tabPanelProps('form-builder', 'canvas')} className="space-y-3 focus-visible:outline-none">
+          {/* Phone / tablet studio switcher (below 1024px one pane shows at a time) */}
+          <TabList
+            label="Studio panes"
+            idBase="form-builder-mobile"
+            variant="pill"
+            className="lg:hidden w-full"
+            value={mobileStudioView}
+            onValueChange={setMobileStudioView}
+            items={[
+              { value: 'canvas', label: 'Canvas', icon: Sliders, count: fields.length },
+              { value: 'palette', label: 'Components', icon: Layers, count: PALETTE.length },
+              {
+                value: 'properties',
+                label: selectedField ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    Properties
+                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />
+                  </span>
+                ) : (
+                  'Properties'
+                ),
+                icon: SlidersHorizontal,
+              },
+            ]}
+          />
 
           <datalist id="section-step-names">
             {listStepNames(definition.sections).map((name) => (
               <option key={name} value={name} />
             ))}
           </datalist>
-          <div className="grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)_300px] xl:grid-cols-[260px_minmax(0,1fr)_340px] items-start gap-5">
+          {/*
+            Below 1536px the canvas needs the width: palette and inspector share one side column
+            (toggled), and only from 2xl do all three columns sit side by side.
+          */}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_1fr] 2xl:grid-cols-[260px_minmax(0,1fr)_340px] 2xl:grid-rows-[auto] items-start gap-5">
             {/* Left Column: Component Library & Structure Outline */}
             <FieldPaletteSidebar
+              id="form-builder-mobile-panel-palette"
+              className={cn(
+                'lg:col-start-2 lg:row-start-2 2xl:col-start-1 2xl:row-start-1',
+                desktopSidePanel === 'palette' ? 'lg:flex' : 'lg:hidden',
+                '2xl:flex',
+              )}
               mobileStudioView={mobileStudioView}
               sidebarTab={sidebarTab}
               setSidebarTab={setSidebarTab}
@@ -2418,11 +2484,27 @@ export function FormBuilderPage() {
               selectFieldAndScroll={selectFieldAndScroll}
             />
 
+            {/* lg–2xl: switch the shared side column between library and inspector */}
+            <TabList
+              label="Side panel"
+              idBase="form-builder-side"
+              variant="pill"
+              className="hidden lg:flex 2xl:hidden lg:col-start-2 lg:row-start-1 w-full"
+              value={desktopSidePanel}
+              onValueChange={setDesktopSidePanel}
+              items={[
+                { value: 'palette', label: 'Components', icon: Layers },
+                { value: 'properties', label: 'Properties', icon: SlidersHorizontal },
+              ]}
+            />
+
             {/* Center Column: Canvas */}
             <div
-              className={`space-y-4 min-w-0 pb-16 ${
-                mobileStudioView === 'canvas' ? 'block' : 'hidden lg:block'
-              }`}
+              id="form-builder-mobile-panel-canvas"
+              className={cn(
+                'space-y-4 min-w-0 pb-16 lg:col-start-1 lg:row-start-1 lg:row-span-2 2xl:col-start-2 2xl:row-span-1',
+                mobileStudioView === 'canvas' ? 'block' : 'hidden lg:block',
+              )}
             >
               <div className="flex items-center justify-between pb-1">
                 <div>
@@ -2444,7 +2526,7 @@ export function FormBuilderPage() {
                   key={section.id}
                   id={section.id}
                   className={cn(
-                    'space-y-3 rounded-xl border p-4 transition-all shadow-sm hover:shadow',
+                    'space-y-3 rounded-xl border p-4 transition shadow-sm hover:shadow',
                     dragOverSectionId === section.id
                       ? 'border-primary bg-primary/[0.04] ring-2 ring-primary/40'
                       : section.styleVariant === 'shaded'
@@ -2545,7 +2627,7 @@ export function FormBuilderPage() {
                           <span className="rounded bg-muted px-1.5 py-0.5">Half-width</span>
                         )}
                         {section.styleVariant === 'shaded' && (
-                          <span className="rounded bg-sky-500/15 text-sky-500 px-1.5 py-0.5">
+                          <span className="rounded bg-sky-500/15 text-sky-700 dark:text-sky-400 px-1.5 py-0.5">
                             Shaded
                           </span>
                         )}
@@ -2555,7 +2637,7 @@ export function FormBuilderPage() {
                           </span>
                         )}
                         {section.step?.trim() && (
-                          <span className="rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5">
+                          <span className="rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-1.5 py-0.5">
                             Step: {section.step.trim()}
                           </span>
                         )}
@@ -2707,7 +2789,7 @@ export function FormBuilderPage() {
                             e.stopPropagation();
                             selectFieldAndScroll(field.id);
                           }}
-                          className={`group flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-all ${
+                          className={`group flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition ${
                             isSelected
                               ? 'border-primary bg-primary/[0.04] ring-2 ring-primary/40 shadow-sm'
                               : 'border-border/80 bg-card hover:border-primary/40 hover:bg-muted/20'
@@ -2721,19 +2803,19 @@ export function FormBuilderPage() {
                             <div className="flex items-center gap-2">
                               <span className="text-sm font-medium truncate">{field.label}</span>
                               {requirementMode(field) !== 'no' && (
-                                <span className="text-[10px] font-semibold text-destructive bg-destructive/10 px-1.5 py-0.2 rounded">
+                                <span className="text-[10px] font-semibold text-destructive bg-destructive/10 px-1.5 py-0.5 rounded">
                                   {requirementMode(field) === 'when'
                                     ? 'Required when…'
                                     : 'Required'}
                                 </span>
                               )}
                               {field.rules && field.rules.length > 0 && (
-                                <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.2 rounded">
+                                <span className="text-[10px] font-medium text-amber-800 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded">
                                   {field.rules.length} {field.rules.length === 1 ? 'rule' : 'rules'}
                                 </span>
                               )}
                               {field.visibility && (
-                                <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.2 rounded">
+                                <span className="text-[10px] font-medium text-amber-800 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded">
                                   Conditional visibility
                                 </span>
                               )}
@@ -2839,7 +2921,7 @@ export function FormBuilderPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="w-full border-dashed hover:border-primary hover:text-primary transition-all text-xs h-8"
+                        className="w-full border-dashed hover:border-primary hover:text-primary transition text-xs h-8"
                         onClick={() => addField('text', section.id)}
                       >
                         <Plus className="h-3.5 w-3.5 mr-1.5" />
@@ -2854,9 +2936,16 @@ export function FormBuilderPage() {
             {/* Right Column: Properties Inspector (Sticky!) */}
             <div
               ref={propertiesPanelRef}
-              className={`sticky top-0 self-start max-h-[calc(100vh-8.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm ${
-                mobileStudioView === 'properties' ? 'flex' : 'hidden lg:flex'
-              }`}
+              id="form-builder-mobile-panel-properties"
+              aria-label="Field properties"
+              role="region"
+              className={cn(
+                'sticky top-0 self-start max-h-[calc(100vh-8.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm',
+                'lg:col-start-2 lg:row-start-2 2xl:col-start-3 2xl:row-start-1',
+                mobileStudioView === 'properties' ? 'flex' : 'hidden',
+                desktopSidePanel === 'properties' ? 'lg:flex' : 'lg:hidden',
+                '2xl:flex',
+              )}
             >
               {selectedField ? (
                 <>
@@ -2988,7 +3077,7 @@ export function FormBuilderPage() {
                   {/* Scrollable Form Body */}
                   <div className="flex-1 overflow-y-auto p-4 space-y-4">
                     {inspectorTab === 'settings' && (
-                      <div className="space-y-3.5 animate-fade-in">
+                      <div className="space-y-3.5">
                         <div>
                           <label className="mb-1 block text-xs font-semibold">Label</label>
                           <Input
@@ -3146,7 +3235,7 @@ export function FormBuilderPage() {
                                 <label className="block text-xs font-semibold">Field Key</label>
                                 {(publishedFieldKeys.has(selectedField.key) ||
                                   publishedFieldIds.has(selectedField.id)) && (
-                                  <span className="text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-0.5">
+                                  <span className="text-[10px] text-amber-800 dark:text-amber-400 flex items-center gap-0.5">
                                     <Lock className="h-3 w-3" /> Published (Locked)
                                   </span>
                                 )}
@@ -3177,7 +3266,7 @@ export function FormBuilderPage() {
                     )}
 
                     {inspectorTab === 'logic' && (
-                      <div className="space-y-4 animate-fade-in">
+                      <div className="space-y-4">
                         {(selectedField.type === 'select' || selectedField.type === 'radio') && (
                           <div className="space-y-3">
                             {selectedField.type === 'radio' && (
@@ -3508,7 +3597,7 @@ export function FormBuilderPage() {
                                           ))}
                                         </Select>
                                         {rowField.dataSource?.kind !== 'lov' && (
-                                          <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                                          <p className="text-[10px] text-amber-800 dark:text-amber-400">
                                             Choose an LOV list to populate options for this column.
                                           </p>
                                         )}
@@ -4217,7 +4306,7 @@ export function FormBuilderPage() {
                     )}
 
                     {inspectorTab === 'governance' && (
-                      <div className="space-y-3 animate-fade-in text-xs">
+                      <div className="space-y-3 text-xs">
                         <label className="flex items-start gap-2.5 rounded-lg border border-border p-3 cursor-pointer hover:bg-muted/30">
                           <input
                             type="checkbox"
@@ -4277,11 +4366,12 @@ export function FormBuilderPage() {
               )}
             </div>
           </div>
-        </>
+        </div>
       )}
 
       {/* Form Design Tab */}
       {activeTab === 'design' && (
+        <div {...tabPanelProps('form-builder', 'design')}>
         <FormDesignPanel
           definition={definition}
           onLayoutChange={(layout) => setDefinition((current) => ({ ...current, layout }))}
@@ -4304,21 +4394,26 @@ export function FormBuilderPage() {
             }))
           }
         />
+        </div>
       )}
 
       {/* Workflow & Lifecycle Tab */}
       {activeTab === 'workflow' && (
+        <div {...tabPanelProps('form-builder', 'workflow')}>
         <WorkflowStageMatrix
           workflow={workflow}
           fields={fields}
           updateWorkflow={updateWorkflow}
           updateStage={updateStage}
           updateTransition={updateTransition}
+          onNotify={toastSuccess}
         />
+        </div>
       )}
 
       {/* Stage Field Access Tab */}
       {activeTab === 'permissions' && (
+        <div {...tabPanelProps('form-builder', 'permissions')}>
         <StageFieldAccessMatrix
           workflow={workflow}
           fields={permissionFields}
@@ -4334,8 +4429,8 @@ export function FormBuilderPage() {
           definition={definition}
           selectedVersionId={selectedVersionId}
           currentUser={currentUser}
-          isLoading={isPermissionsTabLoading}
         />
+        </div>
       )}
     </div>
   );

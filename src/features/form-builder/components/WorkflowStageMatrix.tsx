@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { MultiSelect, type MultiSelectOption } from '@/components/ui/multi-select';
 import { Select } from '@/components/ui/select';
 import { WorkflowDiagramPreview } from '../WorkflowDiagramPreview';
@@ -34,6 +35,7 @@ import {
 import { roleDisplayLabel, useWorkflowRoleOptions } from '../useWorkflowRoleOptions';
 import { WORKFLOW_ROLES, WORKFLOW_ROLE_LABELS } from '../workflowRoles';
 import type { FormField, FormWorkflow, SystemStatusCategory, WorkflowNotifyTarget } from '../types';
+import { scrollBehavior } from '@/lib/motion';
 
 export { WORKFLOW_ROLES, WORKFLOW_ROLE_LABELS };
 
@@ -115,11 +117,17 @@ export interface WorkflowStageMatrixProps {
   updateWorkflow: (next: Partial<FormWorkflow>) => void;
   updateStage: (index: number, next: Partial<FormWorkflow['stages'][number]>) => void;
   updateTransition: (index: number, next: Partial<FormWorkflow['transitions'][number]>) => void;
+  /** Confirms a completed removal (e.g. a success toast); optional so the matrix renders standalone. */
+  onNotify?: (message: string) => void;
 }
 
 export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.memo(
-  ({ workflow, fields, updateWorkflow, updateStage, updateTransition }) => {
+  ({ workflow, fields, updateWorkflow, updateStage, updateTransition, onNotify }) => {
     const lov = useOptionalLov();
+    // Removing a stage also drops its transitions, so both removals ask first.
+    const [pendingRemoval, setPendingRemoval] = useState<
+      { kind: 'stage'; index: number } | { kind: 'transition'; index: number } | null
+    >(null);
     const statusListCode = workflow.statusListCode?.trim() || 'WORKFLOW_STATUSES';
 
     const availableStatusLists = useMemo(() => {
@@ -469,15 +477,68 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
       });
     };
 
+    const removeTransition = (index: number) =>
+      updateWorkflow({
+        transitions: workflow.transitions.filter(
+          (_, transitionIndex) => transitionIndex !== index,
+        ),
+      });
+
+    const pendingStage =
+      pendingRemoval?.kind === 'stage' ? workflow.stages[pendingRemoval.index] : undefined;
+    const pendingTransition =
+      pendingRemoval?.kind === 'transition'
+        ? workflow.transitions[pendingRemoval.index]
+        : undefined;
+    const pendingStageTransitionCount = pendingStage
+      ? workflow.transitions.filter(
+          (item) => item.from === pendingStage.id || item.to === pendingStage.id,
+        ).length
+      : 0;
+    const confirmRemoval = () => {
+      if (pendingRemoval?.kind === 'stage' && pendingStage) {
+        removeStage(pendingRemoval.index);
+        onNotify?.(`Stage "${pendingStage.label}" removed. Press Undo (Ctrl+Z) to restore it.`);
+      } else if (pendingRemoval?.kind === 'transition' && pendingTransition) {
+        removeTransition(pendingRemoval.index);
+        onNotify?.(
+          `Transition "${stageLabel(pendingTransition.from)} → ${stageLabel(pendingTransition.to)}" removed. Press Undo (Ctrl+Z) to restore it.`,
+        );
+      }
+      setPendingRemoval(null);
+    };
+
     return (
-      <div className="space-y-6 animate-fade-in">
+      <div className="space-y-6">
+        <ConfirmDialog
+          open={Boolean(pendingStage || pendingTransition)}
+          onOpenChange={(open) => {
+            if (!open) setPendingRemoval(null);
+          }}
+          onConfirm={confirmRemoval}
+          title={
+            pendingStage
+              ? `Remove stage "${pendingStage.label}"?`
+              : pendingTransition
+                ? `Remove transition "${stageLabel(pendingTransition.from)} → ${stageLabel(pendingTransition.to)}"?`
+                : 'Remove?'
+          }
+          description={
+            pendingStage
+              ? pendingStageTransitionCount > 0
+                ? `Its ${pendingStageTransitionCount} transition${pendingStageTransitionCount === 1 ? '' : 's'} and stage field access settings are removed too.`
+                : 'Its stage field access settings are removed too.'
+              : 'People will no longer be able to move requests along this path.'
+          }
+          confirmText={pendingStage ? 'Remove Stage' : 'Remove Transition'}
+        />
         {/* Workflow Approval Flow Diagram Preview */}
         <WorkflowDiagramPreview
           workflow={workflow}
           fields={fields}
           onSelectStage={(stageId) => {
             const el = document.getElementById(`stage-label-${stageId}`);
-            el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
             el?.focus();
           }}
         />
@@ -563,7 +624,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                       <li
                         key={index}
                         id={`stage-card-${stage.id}`}
-                        className="rounded-lg border border-border bg-card transition-all"
+                        className="rounded-lg border border-border bg-card transition"
                       >
                         <div className="flex items-center gap-2.5 border-b border-border/60 px-3 py-2">
                           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
@@ -594,7 +655,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                             aria-label={`Remove stage ${stage.label}`}
                             className="h-7 w-7 text-destructive hover:bg-destructive/10"
                             disabled={workflow.stages.length <= 1}
-                            onClick={() => removeStage(index)}
+                            onClick={() => setPendingRemoval({ kind: 'stage', index })}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -936,13 +997,7 @@ export const WorkflowStageMatrix: React.FC<WorkflowStageMatrixProps> = React.mem
                           title="Remove transition"
                           aria-label={`Remove transition ${stageLabel(transition.from)} to ${stageLabel(transition.to)}`}
                           className="h-7 w-7 text-destructive hover:bg-destructive/10"
-                          onClick={() =>
-                            updateWorkflow({
-                              transitions: workflow.transitions.filter(
-                                (_, transitionIndex) => transitionIndex !== index,
-                              ),
-                            })
-                          }
+                          onClick={() => setPendingRemoval({ kind: 'transition', index })}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>

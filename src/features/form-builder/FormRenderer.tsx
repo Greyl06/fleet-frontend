@@ -378,7 +378,7 @@ function Field({
           {rows.map((row, index) => (
             <div
               key={index}
-              className="rounded-xl border border-border/80 bg-background/50 p-4 space-y-3.5 transition-all hover:border-border"
+              className="rounded-xl border border-border/80 bg-background/50 p-4 space-y-3.5 transition hover:border-border"
             >
               <div className="flex items-center justify-between pb-2 border-b border-border/40">
                 <span className="text-xs font-bold text-primary font-mono bg-primary/10 px-2 py-0.5 rounded-md">
@@ -514,14 +514,14 @@ function Field({
           </span>
           <span>
             <strong className="text-foreground">Remaining:</strong>{' '}
-            <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+            <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
               ₱{formatCurrency(selectedPin.remainingBudget ?? selectedPin.totalBudget)}
             </span>
           </span>
           {(selectedPin.pendingBudget ?? 0) > 0 && (
             <span>
               <strong className="text-foreground">Pending:</strong>{' '}
-              <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
+              <span className="font-mono font-semibold text-amber-800 dark:text-amber-400">
                 ₱{formatCurrency(selectedPin.pendingBudget ?? 0)}
               </span>
             </span>
@@ -571,7 +571,7 @@ function Field({
                       className={`font-mono ${
                         itemRemaining < 0
                           ? 'text-destructive'
-                          : 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
                       }`}
                     >
                       ₱{formatCurrency(itemRemaining)}
@@ -580,7 +580,7 @@ function Field({
                   {itemPending > 0 && (
                     <span>
                       <strong className="text-foreground">Pending:</strong>{' '}
-                      <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
+                      <span className="font-mono font-semibold text-amber-800 dark:text-amber-400">
                         ₱{formatCurrency(itemPending)}
                       </span>
                     </span>
@@ -1148,7 +1148,7 @@ export function FormRenderer(props: FormRendererProps) {
     return (
       <Card
         key={section.id}
-        className={`${colClass} rounded-2xl border ${cardStyle} backdrop-blur-xs shadow-xs hover:border-border transition-all overflow-hidden`}
+        className={`${colClass} rounded-2xl border ${cardStyle} backdrop-blur-xs shadow-xs hover:border-border transition overflow-hidden`}
       >
         <CardHeader className={`p-5 sm:p-6 pb-4 border-b ${headerStyle}`}>
           <div className="flex items-start justify-between gap-3">
@@ -1198,7 +1198,7 @@ export function FormRenderer(props: FormRendererProps) {
   };
 
   const footer = (
-    <div className="sticky bottom-4 z-20 flex flex-col sm:flex-row items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border border-border/80 bg-card/95 backdrop-blur-md shadow-lg transition-all">
+    <div className="sticky bottom-4 z-20 flex flex-col sm:flex-row items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border border-border/80 bg-card/95 backdrop-blur-md shadow-lg transition">
       <div className="flex items-center gap-3 w-full sm:w-auto">
         <div
           className={`p-2.5 rounded-xl shrink-0 ${
@@ -1263,7 +1263,7 @@ export function FormRenderer(props: FormRendererProps) {
       <Button
         type="submit"
         disabled={submitting || submitDisabled}
-        className="w-full sm:w-auto h-11 px-7 font-bold text-xs sm:text-sm shadow-md hover:shadow-lg gap-2 rounded-xl transition-all active:scale-[0.98] shrink-0"
+        className="w-full sm:w-auto h-11 px-7 font-bold text-xs sm:text-sm shadow-md hover:shadow-lg gap-2 rounded-xl transition active:scale-[0.98] shrink-0"
       >
         {submitting ? (
           <>

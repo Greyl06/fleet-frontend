@@ -1,6 +1,8 @@
+import { Wrench } from 'lucide-react';
 import { useAuth } from '@/features/auth';
 import { useOperationsData } from '@/features/operations';
 import { DataLoadNotice } from '@/components/layout/DataLoadNotice';
+import { PageHeader } from '@/components/ui/page-header';
 import { VehicleRegistryTable } from './VehicleRegistryTable';
 import { IncidentReportModal } from './IncidentReportModal';
 
@@ -20,16 +22,23 @@ export function FleetPage() {
   } = useOperationsData();
 
   return (
-    <div className="space-y-4 animate-fade-in">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Fleet & KM Monitoring</h1>
-        <p className="text-muted-foreground text-sm mt-0.5">
-          Track vehicles, log mileage, and manage PMS schedules.
-        </p>
-      </div>
-      <DataLoadNotice state={vehicleLoad} what="vehicles" onRetry={retryVehicles} />
+    <div className="space-y-6">
+      <PageHeader
+        title="Fleet & KM Monitoring"
+        description="Track vehicles, log mileage, and manage PMS schedules."
+        icon={Wrench}
+      />
+      {/*
+        First load: the table shows skeleton rows / an error with Retry itself.
+        A failed refresh with vehicles already on screen keeps the banner so the stale list is flagged.
+      */}
+      {vehicleLoad.status === 'error' && vehicles.length > 0 && (
+        <DataLoadNotice state={vehicleLoad} what="vehicles" onRetry={retryVehicles} />
+      )}
       <VehicleRegistryTable
         vehicles={vehicles}
+        loadState={vehicleLoad}
+        onRetry={retryVehicles}
         onLogMileage={logMileage}
         onSchedulePms={schedulePms}
         onRequestRepair={requestRepair}

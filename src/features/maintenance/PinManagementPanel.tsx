@@ -6,6 +6,8 @@ import {
   Check,
   Download,
   FolderKanban,
+  RefreshCw,
+  SearchX,
   PanelLeft,
   PanelLeftClose,
   Pencil,
@@ -20,8 +22,11 @@ import { useActivityLog } from '@/features/activity';
 import { useOptionalLov } from '@/features/lov';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogTitle } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Skeleton } from '@/components/ui/skeleton';
+import { SegmentedControl } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Pagination } from '@/components/ui/pagination';
@@ -32,6 +37,8 @@ import { cn } from '@/lib/utils';
 import {
   BudgetItemFormFields,
   FieldError,
+  errorProps,
+  focusFirstInvalid,
   inputErrorClass,
   validateBudgetItemFields,
   type BudgetItemFieldErrors,
@@ -109,18 +116,84 @@ async function persistLineItemToCatalog(
 function StatusBadge({ status }: { status: PinStatus }) {
   const active = status === 'active';
   return (
-    <Badge
-      variant={active ? 'default' : 'secondary'}
-      className={
-        active
-          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold'
-          : 'bg-muted text-muted-foreground border border-border'
-      }
-    >
-      {active ? '● Active' : '○ Inactive'}
+    <Badge variant={active ? 'success-soft' : 'neutral'}>
+      <span
+        aria-hidden="true"
+        className={cn('h-1.5 w-1.5 rounded-full', active ? 'bg-success' : 'bg-muted-foreground')}
+      />
+      {active ? 'Active' : 'Inactive'}
     </Badge>
   );
 }
+
+/**
+ * Currency amount that never relies on colour alone: negative values keep their minus sign and
+ * get a "Credit" word for screen readers, plus the warning tone.
+ */
+function Amount({
+  value,
+  peso = false,
+  className,
+}: {
+  value: number;
+  peso?: boolean;
+  className?: string;
+}) {
+  const negative = value < 0;
+  return (
+    <span
+      className={cn('font-mono tabular-nums', negative && 'font-semibold text-warning', className)}
+    >
+      {negative && <span className="sr-only">Credit, </span>}
+      {negative ? '−' : ''}
+      {peso ? '₱' : ''}
+      {formatCurrency(Math.abs(value))}
+    </span>
+  );
+}
+
+const SUMMARY_TONES = {
+  neutral: { box: 'border-border/60 bg-background/60', label: 'text-muted-foreground' },
+  warning: { box: 'border-warning/30 bg-warning/5', label: 'text-warning' },
+  primary: { box: 'border-primary/40 bg-primary/10', label: 'text-primary' },
+  success: { box: 'border-success/30 bg-success/5', label: 'text-success' },
+} as const;
+
+/** One budget figure on the PIN detail header (label, amount, hint). */
+function SummaryTile({
+  label,
+  tone,
+  children,
+  hint,
+  className,
+}: {
+  label: string;
+  tone: keyof typeof SUMMARY_TONES;
+  children: React.ReactNode;
+  hint?: React.ReactNode;
+  className?: string;
+}) {
+  const t = SUMMARY_TONES[tone];
+  return (
+    <div className={cn('rounded-xl border p-3', t.box, className)}>
+      <p className={cn('text-xs font-medium', t.label)}>{label}</p>
+      <div className="mt-0.5 text-lg font-bold text-foreground">{children}</div>
+      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+/**
+ * Sticky table cells for the wide BOQ table. Opaque card background so scrolled columns don't
+ * show through; the row hover tint is layered on as a background image so it still matches.
+ */
+const STICKY_CELL =
+  'sticky z-10 bg-card group-hover:bg-[linear-gradient(hsl(var(--muted)/0.3),hsl(var(--muted)/0.3))]';
+const STICKY_HEAD =
+  'sticky z-20 bg-card bg-[linear-gradient(hsl(var(--muted)/0.5),hsl(var(--muted)/0.5))]';
+const STICKY_LEFT = 'left-0 shadow-[inset_-1px_0_0_hsl(var(--border))]';
+const STICKY_RIGHT = 'right-0 shadow-[inset_1px_0_0_hsl(var(--border))]';
+const TH = 'h-9 px-3 text-xs font-semibold text-muted-foreground whitespace-nowrap';
 
 export function PinManagementPanel({
   onPinCountChange,
@@ -143,7 +216,6 @@ export function PinManagementPanel({
   const [statusFilter, setStatusFilter] = useState<'all' | PinStatus>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
-  const [confirmDeletePinId, setConfirmDeletePinId] = useState<string | null>(null);
 
   // Detail BOQ filters & pagination
   const [itemSearch, setItemSearch] = useState('');
@@ -151,7 +223,11 @@ export function PinManagementPanel({
   const [budgetTypeFilter, setBudgetTypeFilter] = useState<string>('ALL');
   const [boqPage, setBoqPage] = useState(1);
   const [boqPerPage, setBoqPerPage] = useState(25);
-  const [confirmDeleteItemId, setConfirmDeleteItemId] = useState<string | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<PinBudgetItem | null>(null);
+  const [deletingItem, setDeletingItem] = useState(false);
+  const [chargesError, setChargesError] = useState<string | null>(null);
+  const itemFormRef = useRef<HTMLFormElement>(null);
+  const pinDialogRef = useRef<HTMLDivElement>(null);
 
   // CSV Import/Export
   const csvInputRef = useRef<HTMLInputElement>(null);
@@ -213,6 +289,7 @@ export function PinManagementPanel({
   useEffect(() => {
     if (!selectedPinId) {
       setPinCharges([]);
+      setChargesError(null);
       return;
     }
     let cancelled = false;
@@ -220,9 +297,15 @@ export function PinManagementPanel({
       try {
         const response = await apiFetch(`/api/pins/${encodeURIComponent(selectedPinId)}/charges`);
         const result = await response.json();
-        if (!cancelled) setPinCharges(response.ok && Array.isArray(result) ? result : []);
-      } catch {
-        if (!cancelled) setPinCharges([]);
+        if (cancelled) return;
+        if (!response.ok) throw new Error(result?.error ?? 'Unable to load linked requests.');
+        setPinCharges(Array.isArray(result) ? result : []);
+        setChargesError(null);
+      } catch (error) {
+        if (cancelled) return;
+        // A failed request is not "no linked requests": say so instead of showing an empty table.
+        setPinCharges([]);
+        setChargesError(error instanceof Error ? error.message : 'Unable to load linked requests.');
       }
     })();
     return () => {
@@ -400,6 +483,7 @@ export function PinManagementPanel({
     const nextErrors = validatePinDetails();
     if (Object.keys(nextErrors).length > 0) {
       setPinErrors(nextErrors);
+      focusFirstInvalid(pinDialogRef.current);
       return;
     }
 
@@ -447,6 +531,7 @@ export function PinManagementPanel({
       const message = error instanceof Error ? error.message : 'Unable to save Project PIN.';
       if (/unique|already exists|pin number/i.test(message)) {
         setPinErrors({ pinNumber: message });
+        focusFirstInvalid(pinDialogRef.current);
       } else {
         setPinErrors({ form: message });
       }
@@ -477,7 +562,6 @@ export function PinManagementPanel({
       if (selectedPinId === pin.id && permanent) {
         setSelectedPinId(null);
       }
-      setConfirmDeletePinId(null);
       setPinToDelete(null);
       toastSuccess(`PIN "${pin.pinNumber}" deleted.`);
     } catch (error) {
@@ -532,6 +616,7 @@ export function PinManagementPanel({
     const errors = validateBudgetItemFields(itemForm, otherItems);
     if (Object.keys(errors).length > 0) {
       setItemErrors(errors);
+      focusFirstInvalid(itemFormRef.current);
       return;
     }
 
@@ -602,6 +687,7 @@ export function PinManagementPanel({
       const message = error instanceof Error ? error.message : 'Unable to save budget item.';
       if (/unique|already exists|budget id/i.test(message)) {
         setItemErrors({ budgetId: message });
+        focusFirstInvalid(itemFormRef.current);
       } else {
         setItemErrors({ form: message });
       }
@@ -612,6 +698,7 @@ export function PinManagementPanel({
 
   const handleDeleteBudgetItem = async (item: PinBudgetItem) => {
     if (!selectedPin) return;
+    setDeletingItem(true);
     try {
       const response = await apiFetch(
         `/api/pins/${encodeURIComponent(selectedPin.id)}/items/${encodeURIComponent(item.id)}`,
@@ -635,11 +722,26 @@ export function PinManagementPanel({
           };
         }),
       );
-      setConfirmDeleteItemId(null);
+      setItemToDelete(null);
       toastSuccess(`Budget item "${item.budgetId}" removed.`);
     } catch (error) {
       toastError(error instanceof Error ? error.message : 'Unable to delete budget item.');
+    } finally {
+      setDeletingItem(false);
     }
+  };
+
+  const boqFiltersActive =
+    formsFilter !== 'ALL' || budgetTypeFilter !== 'ALL' || itemSearch.trim() !== '';
+  const clearBoqFilters = () => {
+    setItemSearch('');
+    setFormsFilter('ALL');
+    setBudgetTypeFilter('ALL');
+  };
+  const pinFiltersActive = search.trim() !== '' || statusFilter !== 'all';
+  const clearPinFilters = () => {
+    setSearch('');
+    setStatusFilter('all');
   };
 
   // ── CSV Export / Import Handlers ──────────────────────────────────────────
@@ -723,6 +825,11 @@ export function PinManagementPanel({
   // ── Render: BOQ Detail Workspace ──────────────────────────────────────────
 
   if (selectedPin) {
+    const formsOptions = [
+      { value: 'ALL', label: 'All forms' },
+      { value: 'TSRF', label: 'TSRF', count: selectedPin.tsrfItemCount },
+      ...availableForms.filter((f) => f !== 'TSRF').map((code) => ({ value: code, label: code })),
+    ];
     return (
       <div className="space-y-4">
         {syncError && (
@@ -752,36 +859,37 @@ export function PinManagementPanel({
         )}
 
         {/* Project Details Header Card */}
-        <div className="p-4 rounded-2xl border border-border/70 bg-card/60 backdrop-blur-xs space-y-4">
+        <div className="p-4 rounded-2xl border border-border/70 bg-card/60 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
+                type="button"
                 variant="ghost"
-                size="sm"
+                size="icon-sm"
                 onClick={onToggleSidebar}
-                className="hidden lg:flex p-1.5 h-8 w-8 text-muted-foreground hover:text-foreground"
+                className="hidden lg:inline-flex text-muted-foreground hover:text-foreground"
                 aria-label={sidebarCollapsed ? 'Show catalog sidebar' : 'Hide catalog sidebar'}
+                aria-expanded={!sidebarCollapsed}
                 title={sidebarCollapsed ? 'Show catalog sidebar' : 'Hide catalog sidebar'}
               >
                 {sidebarCollapsed ? (
-                  <PanelLeft className="h-4 w-4" />
+                  <PanelLeft className="h-4 w-4" aria-hidden="true" />
                 ) : (
-                  <PanelLeftClose className="h-4 w-4" />
+                  <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
                 )}
               </Button>
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => {
                   setSelectedPinId(null);
                   setImportErrors([]);
-                  setItemSearch('');
-                  setFormsFilter('ALL');
-                  setBudgetTypeFilter('ALL');
+                  clearBoqFilters();
                 }}
-                className="h-8 gap-1.5 text-xs"
+                className="gap-1.5"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 Back to Project PINs
               </Button>
               <StatusBadge status={selectedPin.status} />
@@ -789,21 +897,23 @@ export function PinManagementPanel({
 
             <div className="flex flex-wrap items-center gap-2">
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => openEditPin(selectedPin)}
-                className="h-8 gap-1.5 text-xs"
+                className="gap-1.5"
               >
-                <Pencil className="h-3.5 w-3.5" />
-                Edit PIN Details
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                Edit PIN details
               </Button>
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={exportPinBoqCsv}
-                className="h-8 gap-1.5 text-xs"
+                className="gap-1.5"
               >
-                <Download className="h-3.5 w-3.5" />
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 Export CSV
               </Button>
               <input
@@ -813,270 +923,272 @@ export function PinManagementPanel({
                 className="hidden"
                 onChange={importPinBoqCsv}
                 aria-label="Import PIN budget items CSV"
+                tabIndex={-1}
               />
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => csvInputRef.current?.click()}
-                disabled={isImporting}
-                className="h-8 gap-1.5 text-xs"
+                loading={isImporting}
+                className="gap-1.5"
               >
-                <Upload className="h-3.5 w-3.5" />
-                {isImporting ? 'Importing...' : 'Import CSV'}
+                {!isImporting && <Upload className="h-3.5 w-3.5" aria-hidden="true" />}
+                {isImporting ? 'Importing…' : 'Import CSV'}
               </Button>
-              <Button size="sm" onClick={openAddBudgetItem} className="h-8 gap-1.5 text-xs">
-                <Plus className="h-3.5 w-3.5" />
+              <Button type="button" size="sm" onClick={openAddBudgetItem} className="gap-1.5">
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Add Budget Item
               </Button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3 pt-1">
-            <div className="xl:col-span-2 rounded-xl border border-border/60 bg-background/60 p-3">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Project Name
-              </span>
-              <p className="text-sm font-bold text-foreground mt-0.5 break-words">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 pt-1">
+            <div className="sm:col-span-2 xl:col-span-2 rounded-xl border border-border/60 bg-background/60 p-3">
+              <p className="text-xs font-medium text-muted-foreground">Project</p>
+              <h2 className="text-base font-bold text-foreground mt-0.5 break-words">
                 {selectedPin.projectName}
-              </p>
-              <p className="text-xs font-mono text-primary mt-1">{selectedPin.pinNumber}</p>
-            </div>
-
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                Pending (Not Deducted)
-              </span>
-              <p className="text-base font-bold font-mono text-foreground mt-0.5">
-                ₱{formatCurrency(selectedPin.pendingBudget ?? 0)}
-              </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">In review requests</p>
-            </div>
-
-            <div className="rounded-xl border border-primary/40 bg-primary/10 p-3">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
-                Total Budget (Auto)
-              </span>
-              <p className="text-lg font-extrabold font-mono text-foreground mt-0.5">
-                ₱{formatCurrency(selectedPin.totalBudget)}
-              </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                {selectedPinItems.length} line item{selectedPinItems.length === 1 ? '' : 's'} · TSRF
-                ₱{formatCurrency(tsrfSubtotal)}
+              </h2>
+              <p className="text-xs font-mono text-primary mt-1 break-all">
+                {selectedPin.pinNumber}
               </p>
             </div>
 
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                Remaining Budget
-              </span>
-              <p className="text-lg font-extrabold font-mono text-foreground mt-0.5">
-                ₱{formatCurrency(selectedPin.remainingBudget ?? selectedPin.totalBudget)}
-              </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                Deducted (Approved/Completed): ₱{formatCurrency(selectedPin.deductedBudget ?? 0)}
-              </p>
-            </div>
+            <SummaryTile label="Pending (not deducted)" tone="warning" hint="In review requests">
+              <Amount value={selectedPin.pendingBudget ?? 0} peso className="text-base" />
+            </SummaryTile>
+
+            <SummaryTile
+              label="Total budget (auto)"
+              tone="primary"
+              hint={
+                <>
+                  {selectedPinItems.length} line item{selectedPinItems.length === 1 ? '' : 's'} ·
+                  TSRF <Amount value={tsrfSubtotal} peso />
+                </>
+              }
+            >
+              <Amount value={selectedPin.totalBudget} peso className="font-extrabold" />
+            </SummaryTile>
+
+            <SummaryTile
+              label="Remaining budget"
+              tone="success"
+              hint={
+                <>
+                  Deducted (approved/completed):{' '}
+                  <Amount value={selectedPin.deductedBudget ?? 0} peso />
+                </>
+              }
+            >
+              <Amount
+                value={selectedPin.remainingBudget ?? selectedPin.totalBudget}
+                peso
+                className="font-extrabold"
+              />
+            </SummaryTile>
           </div>
         </div>
 
         {/* BOQ Filter Bar */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 flex-1">
-            <div className="relative flex-1 min-w-[220px] max-w-sm">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <div className="relative flex-1 min-w-[min(100%,220px)] max-w-sm">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
               <Input
+                type="search"
+                aria-label="Search budget items"
                 placeholder="Search Budget ID, description, GL, remarks..."
                 value={itemSearch}
                 onChange={(e) => setItemSearch(e.target.value)}
-                className="pl-8 h-9 text-xs"
+                className="pl-8 pr-8 h-9 text-xs"
               />
               {itemSearch && (
                 <button
                   aria-label="Clear search"
                   type="button"
                   onClick={() => setItemSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-muted/40 border border-border/50">
-              <button
-                type="button"
-                onClick={() => setFormsFilter('ALL')}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
-                  formsFilter === 'ALL'
-                    ? 'bg-card text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                All Forms
-              </button>
-              <button
-                type="button"
-                onClick={() => setFormsFilter('TSRF')}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
-                  formsFilter === 'TSRF'
-                    ? 'bg-primary text-primary-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                TSRF ({selectedPin.tsrfItemCount})
-              </button>
-              {availableForms
-                .filter((f) => f !== 'TSRF')
-                .map((formCode) => (
-                  <button
-                    key={formCode}
-                    type="button"
-                    onClick={() => setFormsFilter(formCode)}
-                    className={`px-2 py-1 rounded-md text-xs font-medium transition-colors ${
-                      formsFilter === formCode
-                        ? 'bg-card text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {formCode}
-                  </button>
-                ))}
-            </div>
+            <SegmentedControl
+              label="Filter by form"
+              size="sm"
+              options={formsOptions}
+              value={formsFilter}
+              onValueChange={setFormsFilter}
+            />
 
-            <select
+            <Select
+              aria-label="Filter by budget type"
               value={budgetTypeFilter}
               onChange={(e) => setBudgetTypeFilter(e.target.value)}
-              className="h-9 rounded-lg border border-input bg-card px-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary"
+              className="h-9 w-auto min-w-[10rem] text-xs"
             >
-              <option value="ALL">All Budget Types</option>
+              <option value="ALL">All budget types</option>
               {availableBudgetTypes.map((bt) => (
                 <option key={bt} value={bt}>
                   {bt}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
-          <span className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
             Showing <strong>{filteredBoqItems.length}</strong> of {selectedPinItems.length} items
-          </span>
+          </p>
         </div>
 
-        {/* 12-Column BOQ Table */}
-        <div className="rounded-xl border border-border overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full caption-bottom text-xs">
-              <thead className="bg-muted/50 border-b border-border">
-                <tr>
-                  <th className="h-9 px-3 text-left font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    Budget ID
-                  </th>
-                  <th className="h-9 px-3 text-left font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    Budget Type
-                  </th>
-                  <th className="h-9 px-3 text-left font-semibold text-muted-foreground uppercase tracking-wider min-w-[200px]">
-                    Items/Description
-                  </th>
-                  <th className="h-9 px-3 text-right font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    Quantity
-                  </th>
-                  <th className="h-9 px-3 text-left font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    UOM
-                  </th>
-                  <th className="h-9 px-3 text-right font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    No. of Days
-                  </th>
-                  <th className="h-9 px-3 text-right font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    Unit Cost
-                  </th>
-                  <th className="h-9 px-3 text-right font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    Total Cost
-                  </th>
-                  <th className="h-9 px-3 text-right font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    Pending
-                  </th>
-                  <th className="h-9 px-3 text-right font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    Deducted
-                  </th>
-                  <th className="h-9 px-3 text-right font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    Remaining
-                  </th>
-                  <th className="h-9 px-3 text-left font-semibold text-muted-foreground uppercase tracking-wider min-w-[160px]">
-                    Remarks
-                  </th>
-                  <th className="h-9 px-3 text-left font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    GL Number
-                  </th>
-                  <th className="h-9 px-3 text-left font-semibold text-muted-foreground uppercase tracking-wider min-w-[160px]">
-                    GL Category
-                  </th>
-                  <th className="h-9 px-3 text-left font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    FORMS
-                  </th>
-                  <th className="h-9 px-3 text-right font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredBoqItems.length === 0 ? (
+        {/* BOQ table: scrolls sideways on small screens; Budget ID and Actions stay pinned. */}
+        {selectedPinItems.length === 0 ? (
+          <EmptyState
+            icon={FolderKanban}
+            title="No budget items yet"
+            description="Add line items one by one or import them from a CSV. The PIN total updates automatically."
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button type="button" size="sm" onClick={openAddBudgetItem} className="gap-1.5">
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Add Budget Item
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => csvInputRef.current?.click()}
+                  disabled={isImporting}
+                  className="gap-1.5"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  Import CSV
+                </Button>
+              </div>
+            }
+          />
+        ) : filteredBoqItems.length === 0 ? (
+          <EmptyState
+            icon={SearchX}
+            title="No budget items match your filters"
+            description="Try a different search, form or budget type."
+            action={
+              <Button type="button" size="sm" variant="outline" onClick={clearBoqFilters}>
+                Clear filters
+              </Button>
+            }
+          />
+        ) : (
+          <div className="rounded-xl border border-border overflow-hidden bg-card">
+            <div className="overflow-x-auto">
+              <table className="w-full caption-bottom text-xs">
+                <caption className="sr-only">
+                  Budget items for {selectedPin.pinNumber}. Scroll sideways to see all columns.
+                </caption>
+                <thead className="bg-muted/50 border-b border-border">
                   <tr>
-                    <td colSpan={16} className="text-center text-muted-foreground py-10 text-sm">
-                      No budget items match your filter. Click &ldquo;Add Budget Item&rdquo; or
-                      import a CSV.
-                    </td>
+                    <th scope="col" className={cn(TH, 'text-left', STICKY_HEAD, STICKY_LEFT)}>
+                      Budget ID
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-left')}>
+                      Budget type
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-left min-w-[200px]')}>
+                      Items / description
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-right')}>
+                      Quantity
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-left')}>
+                      UOM
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-right')}>
+                      No. of days
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-right')}>
+                      Unit cost
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-right')}>
+                      Total cost
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-right')}>
+                      Pending
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-right')}>
+                      Deducted
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-right')}>
+                      Remaining
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-left min-w-[160px]')}>
+                      Remarks
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-left')}>
+                      GL number
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-left min-w-[160px]')}>
+                      GL category
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-left')}>
+                      Forms
+                    </th>
+                    <th scope="col" className={cn(TH, 'text-right', STICKY_HEAD, STICKY_RIGHT)}>
+                      Actions
+                    </th>
                   </tr>
-                ) : (
-                  paginatedBoqItems.map((item) => {
-                    const isNegative = item.totalCost < 0 || item.unitCost < 0;
+                </thead>
+                <tbody>
+                  {paginatedBoqItems.map((item) => {
                     const isTsrf = item.forms.trim().toUpperCase() === 'TSRF';
                     return (
                       <tr
                         key={item.id}
-                        className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors"
+                        className="group border-b border-border last:border-0 hover:bg-muted/30 transition-colors"
                       >
-                        <td className="px-3 py-2.5 font-mono font-semibold text-foreground whitespace-nowrap">
+                        <th
+                          scope="row"
+                          className={cn(
+                            'px-3 py-2.5 text-left font-mono font-semibold text-foreground whitespace-nowrap',
+                            STICKY_CELL,
+                            STICKY_LEFT,
+                          )}
+                        >
                           {item.budgetId}
-                        </td>
+                        </th>
                         <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap">
                           {item.budgetType}
                         </td>
                         <td className="px-3 py-2.5 font-medium text-foreground">
                           {item.description}
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-foreground">
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-foreground">
                           {item.quantity}
                         </td>
                         <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap">
                           {item.uom || '—'}
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-foreground">
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-foreground">
                           {item.noOfDays}
                         </td>
-                        <td
-                          className={`px-3 py-2.5 text-right font-mono whitespace-nowrap ${
-                            item.unitCost < 0
-                              ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                              : 'text-foreground'
-                          }`}
-                        >
-                          {formatCurrency(item.unitCost)}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap text-foreground">
+                          <Amount value={item.unitCost} />
                         </td>
-                        <td
-                          className={`px-3 py-2.5 text-right font-mono font-semibold whitespace-nowrap ${
-                            isNegative ? 'text-amber-600 dark:text-amber-400' : 'text-foreground'
-                          }`}
-                        >
-                          {formatCurrency(item.totalCost)}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap font-semibold text-foreground">
+                          <Amount value={item.totalCost} />
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-amber-600 dark:text-amber-400 whitespace-nowrap">
-                          {formatCurrency(item.pendingCost ?? 0)}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap text-warning">
+                          <Amount value={item.pendingCost ?? 0} />
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-muted-foreground whitespace-nowrap">
-                          {formatCurrency(item.deductedCost ?? 0)}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap text-muted-foreground">
+                          <Amount value={item.deductedCost ?? 0} />
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
-                          {formatCurrency(item.remainingBudget ?? item.totalCost)}
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap font-semibold text-success">
+                          <Amount value={item.remainingBudget ?? item.totalCost} />
                         </td>
                         <td className="px-3 py-2.5 text-muted-foreground">{item.remarks || '—'}</td>
                         <td className="px-3 py-2.5 font-mono text-muted-foreground whitespace-nowrap">
@@ -1088,12 +1200,8 @@ export function PinManagementPanel({
                         <td className="px-3 py-2.5 whitespace-nowrap">
                           {item.forms ? (
                             <Badge
-                              variant={isTsrf ? 'default' : 'outline'}
-                              className={
-                                isTsrf
-                                  ? 'bg-primary/15 text-primary border border-primary/30 font-mono text-[10px]'
-                                  : 'font-mono text-[10px]'
-                              }
+                              variant={isTsrf ? 'primary-soft' : 'outline'}
+                              className="font-mono text-[11px]"
                             >
                               {item.forms}
                             </Badge>
@@ -1101,203 +1209,197 @@ export function PinManagementPanel({
                             '—'
                           )}
                         </td>
-                        <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                          <div className="flex items-center justify-end gap-1">
-                            <button
+                        <td
+                          className={cn(
+                            'px-2 py-1.5 text-right whitespace-nowrap',
+                            STICKY_CELL,
+                            STICKY_RIGHT,
+                          )}
+                        >
+                          <div className="flex items-center justify-end gap-0.5">
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="icon-sm"
                               onClick={() => openEditBudgetItem(item)}
-                              className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-                              aria-label="Edit budget item"
+                              className="text-muted-foreground hover:text-primary hover:bg-primary/10"
+                              aria-label={`Edit budget item ${item.budgetId}`}
                               title="Edit budget item"
                             >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            {confirmDeleteItemId === item.id ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteBudgetItem(item)}
-                                  className="p-1.5 rounded-md text-destructive hover:bg-destructive/10 transition-colors"
-                                  aria-label="Confirm delete"
-                                  title="Confirm delete"
-                                >
-                                  <Check className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteItemId(null)}
-                                  className="p-1.5 rounded-md text-muted-foreground hover:bg-accent transition-colors"
-                                  aria-label="Cancel"
-                                  title="Cancel"
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteItemId(item.id)}
-                                className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                                aria-label="Delete budget item"
-                                title="Delete budget item"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => setItemToDelete(item)}
+                              className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                              aria-label={`Delete budget item ${item.budgetId}`}
+                              title="Delete budget item"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Button>
                           </div>
                         </td>
                       </tr>
                     );
-                  })
-                )}
-              </tbody>
-              {selectedPinItems.length > 0 && (
+                  })}
+                </tbody>
                 <tfoot className="bg-muted/40 border-t border-border font-semibold">
-                  {(formsFilter !== 'ALL' || budgetTypeFilter !== 'ALL' || itemSearch.trim()) && (
+                  {boqFiltersActive && (
                     <tr>
                       <td colSpan={7} className="px-3 py-2 text-right text-muted-foreground">
-                        Filtered Subtotal:
+                        Filtered subtotal:
                       </td>
-                      <td className="px-3 py-2 text-right font-mono text-foreground whitespace-nowrap">
-                        ₱{formatCurrency(filteredBoqSubtotal)}
+                      <td className="px-3 py-2 text-right text-foreground whitespace-nowrap">
+                        <Amount value={filteredBoqSubtotal} peso />
                       </td>
                       <td colSpan={8} />
                     </tr>
                   )}
                   <tr>
                     <td colSpan={7} className="px-3 py-2.5 text-right text-foreground">
-                      Total PIN Budget:
+                      Total PIN budget:
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-sm font-extrabold text-primary whitespace-nowrap">
-                      ₱{formatCurrency(selectedPin.totalBudget)}
+                    <td className="px-3 py-2.5 text-right text-sm font-extrabold text-primary whitespace-nowrap">
+                      <Amount value={selectedPin.totalBudget} peso />
                     </td>
                     <td colSpan={8} />
                   </tr>
                 </tfoot>
-              )}
-            </table>
+              </table>
+            </div>
+            <div className="border-t border-border px-3 py-1 bg-card/60">
+              <Pagination
+                currentPage={safeBoqPage}
+                totalItems={filteredBoqItems.length}
+                itemsPerPage={boqPerPage}
+                onPageChange={setBoqPage}
+                onItemsPerPageChange={(size) => {
+                  setBoqPerPage(size);
+                  setBoqPage(1);
+                }}
+                itemsPerPageOptions={[10, 25, 50, 100]}
+              />
+            </div>
           </div>
-          <div className="border-t border-border px-3 py-1 bg-card/60">
-            <Pagination
-              currentPage={safeBoqPage}
-              totalItems={filteredBoqItems.length}
-              itemsPerPage={boqPerPage}
-              onPageChange={setBoqPage}
-              onItemsPerPageChange={(size) => {
-                setBoqPerPage(size);
-                setBoqPage(1);
-              }}
-              itemsPerPageOptions={[10, 25, 50, 100]}
-            />
-          </div>
-        </div>
+        )}
 
         {/* Linked Requests & Budget Ledger */}
-        <div className="rounded-xl border border-border overflow-hidden">
-          <div className="px-3 py-2 border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Linked Requests &amp; Budget Ledger ({pinCharges.length})
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="border-b border-border text-muted-foreground">
-                <tr>
-                  {[
-                    'Request #',
-                    'Form',
-                    'BOQ Item',
-                    'Requestor',
-                    'Status',
-                    'Budget Impact',
-                    'Amount',
-                  ].map((heading) => (
-                    <th
-                      key={heading}
-                      className={`h-8 px-3 font-semibold ${heading === 'Amount' ? 'text-right' : 'text-left'}`}
-                    >
-                      {heading}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {pinCharges.length === 0 ? (
+        <section
+          aria-labelledby="pin-ledger-heading"
+          className="rounded-xl border border-border overflow-hidden"
+        >
+          <h3
+            id="pin-ledger-heading"
+            className="px-3 py-2 border-b border-border bg-muted/40 text-sm font-semibold text-foreground"
+          >
+            Linked requests &amp; budget ledger{' '}
+            <span className="font-normal text-muted-foreground tabular-nums">
+              ({pinCharges.length})
+            </span>
+          </h3>
+          {chargesError ? (
+            <p className="px-3 py-4 text-sm text-destructive">
+              Couldn&rsquo;t load linked requests: {chargesError}
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="border-b border-border text-muted-foreground">
                   <tr>
-                    <td colSpan={7} className="text-center text-muted-foreground py-6">
-                      No linked requests yet.
-                    </td>
+                    {[
+                      'Request #',
+                      'Form',
+                      'BOQ item',
+                      'Requestor',
+                      'Status',
+                      'Budget impact',
+                      'Amount',
+                    ].map((heading) => (
+                      <th
+                        key={heading}
+                        scope="col"
+                        className={cn(
+                          'h-8 px-3 font-semibold whitespace-nowrap',
+                          heading === 'Amount' ? 'text-right' : 'text-left',
+                        )}
+                      >
+                        {heading}
+                      </th>
+                    ))}
                   </tr>
-                ) : (
-                  pinCharges.map((charge) => (
-                    <tr key={charge.id} className="border-b border-border last:border-0">
-                      <td className="px-3 py-2 font-mono font-semibold text-primary">
-                        {charge.submissionNumber}
-                      </td>
-                      <td className="px-3 py-2">{charge.formName}</td>
-                      <td className="px-3 py-2">
-                        <span className="font-mono">{charge.budgetId}</span> ·{' '}
-                        {charge.itemDescription}
-                      </td>
-                      <td className="px-3 py-2">{charge.createdByName}</td>
-                      <td className="px-3 py-2 capitalize">
-                        {charge.submissionStatus.replace(/_/g, ' ')}
-                      </td>
-                      <td className="px-3 py-2">
-                        <Badge
-                          variant="outline"
-                          className={
-                            charge.chargeState === 'deducted'
-                              ? 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-                              : charge.chargeState === 'pending'
-                                ? 'border-amber-500/40 text-amber-600 dark:text-amber-400'
-                                : 'text-muted-foreground'
-                          }
-                        >
-                          {charge.chargeState === 'deducted'
-                            ? 'Deducted'
-                            : charge.chargeState === 'pending'
-                              ? 'Pending — Not Deducted'
-                              : 'Released'}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono font-semibold">
-                        ₱{formatCurrency(charge.amount)}
+                </thead>
+                <tbody>
+                  {pinCharges.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="text-center text-muted-foreground py-6">
+                        No requests have been charged to this PIN yet.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                  ) : (
+                    pinCharges.map((charge) => (
+                      <tr key={charge.id} className="border-b border-border last:border-0">
+                        <td className="px-3 py-2 font-mono font-semibold text-primary whitespace-nowrap">
+                          {charge.submissionNumber}
+                        </td>
+                        <td className="px-3 py-2">{charge.formName}</td>
+                        <td className="px-3 py-2">
+                          <span className="font-mono">{charge.budgetId}</span> ·{' '}
+                          {charge.itemDescription}
+                        </td>
+                        <td className="px-3 py-2">{charge.createdByName}</td>
+                        <td className="px-3 py-2 capitalize">
+                          {charge.submissionStatus.replace(/_/g, ' ')}
+                        </td>
+                        <td className="px-3 py-2">
+                          <Badge
+                            variant={
+                              charge.chargeState === 'deducted'
+                                ? 'success-soft'
+                                : charge.chargeState === 'pending'
+                                  ? 'warning-soft'
+                                  : 'neutral'
+                            }
+                          >
+                            {charge.chargeState === 'deducted'
+                              ? 'Deducted'
+                              : charge.chargeState === 'pending'
+                                ? 'Pending — not deducted'
+                                : 'Released'}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold whitespace-nowrap">
+                          <Amount value={charge.amount} peso />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         {/* Single Budget Item Add/Edit Modal */}
         <Dialog
           open={itemModalOpen}
           onOpenChange={(isOpen) => !isOpen && !savingItem && setItemModalOpen(false)}
           className="max-w-3xl"
-          showCloseButton={false}
+          showCloseButton={!savingItem}
         >
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="text-lg font-bold text-foreground">
-                {editingItemId ? 'Edit Budget Line Item' : 'Add Budget Line Item'}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                PIN: <span className="font-mono font-semibold">{selectedPin.pinNumber}</span> ·{' '}
-                {selectedPin.projectName}
-              </p>
-            </div>
-            <button
-              aria-label="Close"
-              type="button"
-              onClick={() => setItemModalOpen(false)}
-              className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted"
-            >
-              <X className="h-5 w-5" />
-            </button>
+          <div className="mb-4 pr-8">
+            <DialogTitle className="text-lg">
+              {editingItemId ? 'Edit Budget Line Item' : 'Add Budget Line Item'}
+            </DialogTitle>
+            <p className="text-xs text-muted-foreground">
+              PIN: <span className="font-mono font-semibold">{selectedPin.pinNumber}</span> ·{' '}
+              {selectedPin.projectName}
+            </p>
           </div>
 
           <form
+            ref={itemFormRef}
             noValidate
             onSubmit={(e) => void handleSaveBudgetItem(e, false)}
             className="space-y-4"
@@ -1305,7 +1407,7 @@ export function PinManagementPanel({
             {itemErrors.form && (
               <div
                 role="alert"
-                className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs font-medium text-red-600 dark:text-red-400"
+                className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
               >
                 {itemErrors.form}
               </div>
@@ -1314,9 +1416,9 @@ export function PinManagementPanel({
             {itemSavedNotice && (
               <div
                 role="status"
-                className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                className="flex items-center gap-2 rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-xs font-medium text-success"
               >
-                <Check className="h-4 w-4 shrink-0" />
+                <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{itemSavedNotice}</span>
               </div>
             )}
@@ -1360,17 +1462,35 @@ export function PinManagementPanel({
                     Save &amp; Add Another
                   </Button>
                 )}
-                <Button type="submit" disabled={savingItem}>
-                  {savingItem
-                    ? 'Saving...'
-                    : editingItemId
-                      ? 'Save Budget Item'
-                      : 'Add Budget Item'}
+                <Button type="submit" loading={savingItem}>
+                  {editingItemId ? 'Save Budget Item' : 'Add Budget Item'}
                 </Button>
               </div>
             </div>
           </form>
         </Dialog>
+
+        {/* Delete budget item: one confirmation step that names the item. */}
+        <ConfirmDialog
+          open={Boolean(itemToDelete)}
+          onOpenChange={(isOpen) => !isOpen && !deletingItem && setItemToDelete(null)}
+          onConfirm={() => {
+            if (itemToDelete) void handleDeleteBudgetItem(itemToDelete);
+          }}
+          variant="destructive"
+          icon={Trash2}
+          title={`Delete budget item ${itemToDelete?.budgetId ?? ''}?`}
+          description={
+            <>
+              <strong className="text-foreground">{itemToDelete?.description}</strong> (
+              <Amount value={itemToDelete?.totalCost ?? 0} peso />) will be removed from PIN{' '}
+              <span className="font-mono">{selectedPin.pinNumber}</span> and the PIN total will be
+              recalculated.
+            </>
+          }
+          confirmText="Delete item"
+          isLoading={deletingItem}
+        />
 
         {/* Edit PIN Modal (reused from directory) */}
         <PinCreateEditDialog
@@ -1385,6 +1505,7 @@ export function PinManagementPanel({
           validatePinDetails={validatePinDetails}
           onClose={() => setPinModalOpen(false)}
           onSubmit={handleSavePin}
+          containerRef={pinDialogRef}
         />
       </div>
     );
@@ -1392,9 +1513,12 @@ export function PinManagementPanel({
 
   // ── Render: PIN Directory View ────────────────────────────────────────────
 
+  const directoryHeadClass =
+    'h-10 px-4 text-xs font-semibold text-muted-foreground whitespace-nowrap';
+
   return (
     <div className="space-y-4">
-      {syncError && (
+      {syncError && pins.length > 0 && (
         <p
           role="alert"
           className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
@@ -1404,36 +1528,35 @@ export function PinManagementPanel({
       )}
 
       {/* Overview Header Card */}
-      <div className="p-4 rounded-2xl border border-border/70 bg-card/60 backdrop-blur-xs space-y-3">
+      <div className="p-4 rounded-2xl border border-border/70 bg-card/60 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <Button
+              type="button"
               variant="ghost"
-              size="sm"
+              size="icon-sm"
               onClick={onToggleSidebar}
-              className="hidden lg:flex p-1.5 h-8 w-8 text-muted-foreground hover:text-foreground"
+              className="hidden lg:inline-flex text-muted-foreground hover:text-foreground"
               aria-label={
                 sidebarCollapsed ? 'Show catalog sidebar' : 'Hide catalog sidebar for wider view'
               }
+              aria-expanded={!sidebarCollapsed}
               title={
                 sidebarCollapsed ? 'Show catalog sidebar' : 'Hide catalog sidebar for wider view'
               }
             >
               {sidebarCollapsed ? (
-                <PanelLeft className="h-4 w-4" />
+                <PanelLeft className="h-4 w-4" aria-hidden="true" />
               ) : (
-                <PanelLeftClose className="h-4 w-4" />
+                <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
               )}
             </Button>
-            <div className="flex items-center gap-2.5">
-              <FolderKanban className="h-5 w-5 text-primary" />
-              <div>
-                <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <FolderKanban className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-bold text-foreground">Project PINs</h2>
-                  <Badge
-                    variant="outline"
-                    className="font-mono text-[10px] uppercase px-1.5 py-0.5"
-                  >
+                  <Badge variant="outline" className="font-mono text-[11px] px-1.5 py-0">
                     PROJECT_PINS
                   </Badge>
                 </div>
@@ -1446,21 +1569,25 @@ export function PinManagementPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto text-xs">
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted/50 border border-border/50">
-              <span className="text-muted-foreground">Total:</span>
-              <span className="font-bold text-foreground">{pins.length}</span>
-            </div>
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              <span className="font-semibold">{activePinCount} Active</span>
-            </div>
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/20 text-primary">
-              <span className="font-semibold font-mono">
-                ₱{formatCurrency(combinedActiveBudget)}
-              </span>
-            </div>
-            <Button id="btn-create-pin" size="sm" onClick={openCreatePin} className="gap-1.5 h-8">
-              <Plus className="h-3.5 w-3.5" />
+            <Badge variant="neutral" className="tabular-nums">
+              Total: <span className="text-foreground">{pins.length}</span>
+            </Badge>
+            <Badge variant="success-soft" className="tabular-nums">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />
+              {activePinCount} Active
+            </Badge>
+            <Badge variant="primary-soft" className="font-mono tabular-nums">
+              <span className="sr-only">Combined active budget: </span>₱
+              {formatCurrency(combinedActiveBudget)}
+            </Badge>
+            <Button
+              id="btn-create-pin"
+              type="button"
+              size="sm"
+              onClick={openCreatePin}
+              className="gap-1.5"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Create PIN</span>
             </Button>
           </div>
@@ -1469,88 +1596,139 @@ export function PinManagementPanel({
 
       {/* Directory Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-1 max-w-md">
-          <div className="relative flex-1">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+        <div className="flex flex-wrap items-center gap-2 flex-1 max-w-xl">
+          <div className="relative flex-1 min-w-[min(100%,200px)]">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground"
+              aria-hidden="true"
+            />
             <Input
               id="pin-search"
+              type="search"
+              aria-label="Search Project PINs"
               placeholder="Search PIN number or project name..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-8 h-9 text-xs"
+              className="pl-8 pr-8 h-9 text-xs"
             />
             {search && (
               <button
                 aria-label="Clear search"
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
 
-          <select
+          <Select
+            aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | PinStatus)}
-            className="h-9 rounded-lg border border-input bg-card px-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary"
+            className="h-9 w-auto text-xs"
           >
-            <option value="all">All Statuses</option>
-            <option value="active">Active Only</option>
-            <option value="inactive">Inactive Only</option>
-          </select>
+            <option value="all">All statuses</option>
+            <option value="active">Active only</option>
+            <option value="inactive">Inactive only</option>
+          </Select>
         </div>
 
-        <span className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
           Showing <strong>{filteredPins.length}</strong> of {pins.length} PINs
-        </span>
+        </p>
       </div>
 
-      {/* PIN Directory Table */}
-      <div className="rounded-xl border border-border overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full caption-bottom text-sm">
-            <thead className="bg-muted/40 border-b border-border">
-              <tr>
-                <th className="h-10 px-4 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Pin Number
-                </th>
-                <th className="h-10 px-4 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Project Name
-                </th>
-                <th className="h-10 px-4 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Budget Items
-                </th>
-                <th className="h-10 px-4 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Total Budget
-                </th>
-                <th className="h-10 px-4 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Remaining Budget
-                </th>
-                <th className="h-10 px-4 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Status
-                </th>
-                <th className="h-10 px-4 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
+      {/* PIN Directory: loading / error / empty / no-matches / table */}
+      {loading && pins.length === 0 ? (
+        <div
+          role="status"
+          className="rounded-xl border border-border bg-card p-3 space-y-2"
+          aria-label="Loading Project PINs"
+        >
+          <span className="sr-only">Loading Project PINs…</span>
+          {Array.from({ length: 5 }, (_, i) => (
+            <div key={i} className="flex items-center gap-4 py-1.5">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="hidden sm:block h-4 w-24" />
+              <Skeleton className="h-6 w-16 rounded-full" />
+            </div>
+          ))}
+        </div>
+      ) : syncError && pins.length === 0 ? (
+        <EmptyState
+          tone="error"
+          title="Couldn't load Project PINs"
+          description={syncError}
+          action={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void loadPins()}
+              className="gap-1.5"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Retry
+            </Button>
+          }
+        />
+      ) : pins.length === 0 ? (
+        <EmptyState
+          icon={FolderKanban}
+          title="No Project PINs yet"
+          description="Create a PIN to start tracking its BOQ budget items."
+          action={
+            <Button type="button" size="sm" onClick={openCreatePin} className="gap-1.5">
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Create your first PIN
+            </Button>
+          }
+        />
+      ) : filteredPins.length === 0 ? (
+        <EmptyState
+          icon={SearchX}
+          title="No PINs match your filters"
+          description="Try a different PIN number, project name or status."
+          action={
+            <Button type="button" size="sm" variant="outline" onClick={clearPinFilters}>
+              Clear filters
+            </Button>
+          }
+        />
+      ) : (
+        <div className="rounded-xl border border-border overflow-hidden bg-card">
+          <div className="overflow-x-auto">
+            <table className="w-full caption-bottom text-sm">
+              <thead className="bg-muted/40 border-b border-border">
                 <tr>
-                  <td colSpan={7} className="text-center text-muted-foreground py-10 text-sm">
-                    Loading Project PINs...
-                  </td>
+                  <th scope="col" className={cn(directoryHeadClass, 'text-left')}>
+                    Pin Number
+                  </th>
+                  <th scope="col" className={cn(directoryHeadClass, 'text-left')}>
+                    Project Name
+                  </th>
+                  <th scope="col" className={cn(directoryHeadClass, 'text-left')}>
+                    Budget Items
+                  </th>
+                  <th scope="col" className={cn(directoryHeadClass, 'text-right')}>
+                    Total Budget
+                  </th>
+                  <th scope="col" className={cn(directoryHeadClass, 'text-right')}>
+                    Remaining Budget
+                  </th>
+                  <th scope="col" className={cn(directoryHeadClass, 'text-left')}>
+                    Status
+                  </th>
+                  <th scope="col" className={cn(directoryHeadClass, 'text-right')}>
+                    Actions
+                  </th>
                 </tr>
-              ) : filteredPins.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center text-muted-foreground py-10 text-sm">
-                    No Project PINs found. Click &ldquo;Create PIN&rdquo; to add one.
-                  </td>
-                </tr>
-              ) : (
-                paginatedPins.map((pin) => (
+              </thead>
+              <tbody>
+                {paginatedPins.map((pin) => (
                   <tr
                     key={pin.id}
                     className="border-b border-border last:border-0 hover:bg-muted/40 transition-colors cursor-pointer"
@@ -1559,30 +1737,34 @@ export function PinManagementPanel({
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-primary whitespace-nowrap">
                       {pin.pinNumber}
                     </td>
-                    <td className="px-4 py-3 font-medium text-foreground">{pin.projectName}</td>
+                    <td className="px-4 py-3 font-medium text-foreground min-w-[180px]">
+                      {pin.projectName}
+                    </td>
                     <td className="px-4 py-3 text-xs whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-semibold text-foreground">{pin.itemCount}</span>
+                        <span className="font-semibold tabular-nums text-foreground">
+                          {pin.itemCount}
+                        </span>
                         {pin.tsrfItemCount > 0 && (
                           <Badge
-                            variant="outline"
-                            className="bg-primary/10 text-primary border-primary/30 text-[10px] font-mono px-1.5 py-0"
+                            variant="primary-soft"
+                            className="text-[11px] font-mono px-1.5 py-0"
                           >
                             {pin.tsrfItemCount} TSRF
                           </Badge>
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-foreground whitespace-nowrap">
-                      ₱{formatCurrency(pin.totalBudget)}
+                    <td className="px-4 py-3 text-right font-bold text-foreground whitespace-nowrap">
+                      <Amount value={pin.totalBudget} peso />
                     </td>
-                    <td className="px-4 py-3 text-right font-mono whitespace-nowrap">
-                      <div className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        ₱{formatCurrency(pin.remainingBudget ?? pin.totalBudget)}
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <div className="font-semibold text-success">
+                        <Amount value={pin.remainingBudget ?? pin.totalBudget} peso />
                       </div>
                       {(pin.pendingBudget ?? 0) > 0 && (
-                        <div className="text-[10px] text-amber-600 dark:text-amber-400">
-                          Pending: ₱{formatCurrency(pin.pendingBudget ?? 0)}
+                        <div className="text-[11px] text-warning">
+                          Pending: <Amount value={pin.pendingBudget ?? 0} peso />
                         </div>
                       )}
                     </td>
@@ -1590,7 +1772,7 @@ export function PinManagementPanel({
                       <StatusBadge status={pin.status} />
                     </td>
                     <td
-                      className="px-4 py-3 text-right whitespace-nowrap"
+                      className="px-4 py-2 text-right whitespace-nowrap"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="flex items-center justify-end gap-1">
@@ -1599,73 +1781,54 @@ export function PinManagementPanel({
                           variant="outline"
                           size="sm"
                           onClick={() => setSelectedPinId(pin.id)}
-                          className="h-7 px-2 text-xs"
+                          aria-label={`Manage BOQ for ${pin.pinNumber}`}
                         >
                           Manage BOQ
                         </Button>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="icon-sm"
                           onClick={() => openEditPin(pin)}
-                          className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-                          aria-label="Edit PIN"
+                          className="text-muted-foreground hover:text-primary hover:bg-primary/10"
+                          aria-label={`Edit PIN ${pin.pinNumber}`}
                           title="Edit PIN"
                         >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        {confirmDeletePinId === pin.id ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setPinToDelete(pin)}
-                              className="p-1.5 rounded-md text-destructive hover:bg-destructive/10 transition-colors"
-                              aria-label="Confirm delete"
-                              title="Confirm delete"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeletePinId(null)}
-                              className="p-1.5 rounded-md text-muted-foreground hover:bg-accent transition-colors"
-                              aria-label="Cancel"
-                              title="Cancel"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeletePinId(pin.id)}
-                            className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                            aria-label="Delete PIN"
-                            title="Delete PIN"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => setPinToDelete(pin)}
+                          className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                          aria-label={`Delete PIN ${pin.pinNumber}`}
+                          title="Delete PIN"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
                       </div>
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="border-t border-border px-3 py-1 bg-card/60">
+            <Pagination
+              currentPage={safePinPage}
+              totalItems={filteredPins.length}
+              itemsPerPage={itemsPerPage}
+              onPageChange={setCurrentPage}
+              onItemsPerPageChange={(size) => {
+                setItemsPerPage(size);
+                setCurrentPage(1);
+              }}
+              itemsPerPageOptions={[10, 25, 50, 100]}
+            />
+          </div>
         </div>
-        <div className="border-t border-border px-3 py-1 bg-card/60">
-          <Pagination
-            currentPage={safePinPage}
-            totalItems={filteredPins.length}
-            itemsPerPage={itemsPerPage}
-            onPageChange={setCurrentPage}
-            onItemsPerPageChange={(size) => {
-              setItemsPerPage(size);
-              setCurrentPage(1);
-            }}
-            itemsPerPageOptions={[10, 25, 50, 100]}
-          />
-        </div>
-      </div>
+      )}
 
       {/* Create / Edit PIN Modal */}
       <PinCreateEditDialog
@@ -1680,35 +1843,31 @@ export function PinManagementPanel({
         validatePinDetails={validatePinDetails}
         onClose={() => setPinModalOpen(false)}
         onSubmit={handleSavePin}
+        containerRef={pinDialogRef}
       />
 
-      {/* Delete PIN Confirmation */}
+      {/* Delete PIN: one confirmation step that names the PIN and what goes with it. */}
       <ConfirmDialog
         open={Boolean(pinToDelete)}
         onOpenChange={(isOpen) => !isOpen && !deletingPin && setPinToDelete(null)}
-        onCancel={() => setPinToDelete(null)}
         onConfirm={() => {
           if (pinToDelete) void handleDeletePin(pinToDelete, true);
         }}
         variant="destructive"
         icon={Trash2}
-        title="Delete Project PIN"
-        confirmText={deletingPin ? 'Deleting...' : 'Delete PIN'}
+        title={`Delete PIN ${pinToDelete?.pinNumber ?? ''}?`}
+        description={
+          <>
+            <strong className="text-foreground">{pinToDelete?.projectName}</strong> and all{' '}
+            <strong className="text-foreground">{pinToDelete?.itemCount ?? 0}</strong> budget line
+            item{pinToDelete?.itemCount === 1 ? '' : 's'} will be permanently removed. This
+            can&rsquo;t be undone.
+          </>
+        }
+        confirmText="Delete PIN"
         cancelText="Cancel"
         isLoading={deletingPin}
-      >
-        <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/20 text-xs text-foreground space-y-1.5">
-          <p className="font-semibold text-destructive">
-            Are you sure you want to permanently delete this PIN?
-          </p>
-          <p className="text-muted-foreground">
-            PIN <strong className="font-mono text-foreground">{pinToDelete?.pinNumber}</strong> (
-            {pinToDelete?.projectName}) and all{' '}
-            <strong className="text-foreground">{pinToDelete?.itemCount ?? 0}</strong> budget line
-            items will be removed.
-          </p>
-        </div>
-      </ConfirmDialog>
+      />
     </div>
   );
 }
@@ -1725,6 +1884,8 @@ interface PinCreateEditDialogProps {
   validatePinDetails: () => PinFieldErrors;
   onClose: () => void;
   onSubmit: (event?: React.FormEvent) => void;
+  /** Wraps the dialog body; used to focus the first invalid field after a failed submit. */
+  containerRef: React.RefObject<HTMLDivElement | null>;
 }
 
 function PinCreateEditDialog({
@@ -1739,6 +1900,7 @@ function PinCreateEditDialog({
   validatePinDetails,
   onClose,
   onSubmit,
+  containerRef,
 }: PinCreateEditDialogProps) {
   const lov = useOptionalLov();
   const { warning: toastWarning } = useToast();
@@ -1770,6 +1932,7 @@ function PinCreateEditDialog({
     const errors = validatePinDetails();
     if (Object.keys(errors).length > 0) {
       setPinErrors(errors);
+      focusFirstInvalid(containerRef.current);
       return;
     }
     setPinErrors({});
@@ -1828,6 +1991,7 @@ function PinCreateEditDialog({
     const errors = validateBudgetItemFields(draftItem, existingItemsExcludingEdited);
     if (Object.keys(errors).length > 0) {
       setDraftItemErrors(errors);
+      focusFirstInvalid(containerRef.current);
       return;
     }
 
@@ -1884,450 +2048,462 @@ function PinCreateEditDialog({
       open={open}
       onOpenChange={(isOpen) => !isOpen && !savingPin && onClose()}
       className="max-w-3xl"
-      showCloseButton={false}
+      showCloseButton={!savingPin}
+      closeOnEscape={!savingPin}
     >
-      {/* Dialog Header */}
-      <div className="flex items-center justify-between gap-3 mb-4">
-        <h3 className="text-lg font-bold text-foreground">
-          {editingPinId ? 'Edit Project PIN' : 'Create Project PIN'}
-        </h3>
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={savingPin}
-          aria-label="Close dialog"
-          className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-
-      {/* 2-Step Progress Indicator */}
-      <nav aria-label="PIN creation steps" className="grid grid-cols-2 gap-2.5 mb-4">
-        <button
-          type="button"
-          onClick={() => {
-            if (itemComposerMode === 'closed') setStep(1);
-          }}
-          disabled={itemComposerMode !== 'closed'}
-          className={cn(
-            'flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors',
-            step === 1
-              ? 'border-primary bg-primary/10 text-foreground'
-              : 'border-border/70 bg-muted/20 text-muted-foreground hover:text-foreground',
-            itemComposerMode !== 'closed' && 'opacity-60 cursor-not-allowed',
-          )}
-        >
-          <span
-            className={cn(
-              'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold',
-              step === 1
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400',
-            )}
-          >
-            {step === 1 ? '1' : <Check className="h-3.5 w-3.5" />}
-          </span>
-          <p className="text-xs font-bold truncate">1. Project Details</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            if (step === 1) goToStep2();
-          }}
-          className={cn(
-            'flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors',
-            step === 2
-              ? 'border-primary bg-primary/10 text-foreground'
-              : 'border-border/70 bg-muted/20 text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <span
-            className={cn(
-              'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold',
-              step === 2 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
-            )}
-          >
-            2
-          </span>
-          <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
-            <p className="text-xs font-bold truncate">2. Budget Items</p>
-            <span className="rounded-full bg-background/80 border border-border/60 px-2 py-0.5 text-[10px] font-semibold">
-              {pinForm.items.length === 0
-                ? 'Optional'
-                : `${pinForm.items.length} · ₱${formatCurrency(draftTotalBudget)}`}
-            </span>
-          </div>
-        </button>
-      </nav>
-
-      {pinErrors.form && (
-        <div
-          role="alert"
-          className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs font-medium text-red-600 dark:text-red-400"
-        >
-          {pinErrors.form}
+      <div ref={containerRef}>
+        {/* Dialog Header */}
+        <div className="mb-4 pr-8">
+          <DialogTitle className="text-lg">
+            {editingPinId ? 'Edit Project PIN' : 'Create Project PIN'}
+          </DialogTitle>
         </div>
-      )}
 
-      {/* STEP 1: Project Details */}
-      {step === 1 && (
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            goToStep2();
-          }}
-          className="space-y-4"
-        >
-          <div className="rounded-xl border border-border/70 bg-muted/20 p-4 space-y-3.5">
-            <div className="space-y-1.5">
-              <Label htmlFor="pin-project-name" className="text-sm font-semibold">
-                Project Name <span className="text-red-500">*</span>
-              </Label>
-              <Input
-                id="pin-project-name"
-                autoFocus
-                value={pinForm.projectName}
-                aria-invalid={Boolean(pinErrors.projectName)}
-                className={cn('h-10 text-sm', inputErrorClass(pinErrors.projectName))}
-                onChange={(e) => {
-                  setPinErrors((prev) => ({ ...prev, projectName: undefined, form: undefined }));
-                  setPinForm((prev) => ({ ...prev, projectName: e.target.value }));
-                }}
-                placeholder="e.g. 2026 PMFTC BA Deployment - MB TTKD Festival 2026"
-                required
-              />
-              <FieldError message={pinErrors.projectName} />
+        {/* 2-Step Progress Indicator */}
+        <nav aria-label="PIN creation steps" className="grid grid-cols-2 gap-2.5 mb-4">
+          <button
+            type="button"
+            onClick={() => {
+              if (itemComposerMode === 'closed') setStep(1);
+            }}
+            disabled={itemComposerMode !== 'closed'}
+            aria-current={step === 1 ? 'step' : undefined}
+            className={cn(
+              'flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors',
+              step === 1
+                ? 'border-primary bg-primary/10 text-foreground'
+                : 'border-border/70 bg-muted/20 text-muted-foreground hover:text-foreground',
+              itemComposerMode !== 'closed' && 'opacity-60 cursor-not-allowed',
+            )}
+          >
+            <span
+              className={cn(
+                'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                step === 1 ? 'bg-primary text-primary-foreground' : 'bg-success/15 text-success',
+              )}
+            >
+              {step === 1 ? '1' : <Check className="h-3.5 w-3.5" aria-label="Done" />}
+            </span>
+            <p className="text-xs font-bold truncate">1. Project Details</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (step === 1) goToStep2();
+            }}
+            aria-current={step === 2 ? 'step' : undefined}
+            className={cn(
+              'flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors',
+              step === 2
+                ? 'border-primary bg-primary/10 text-foreground'
+                : 'border-border/70 bg-muted/20 text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <span
+              className={cn(
+                'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                step === 2
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground',
+              )}
+            >
+              2
+            </span>
+            <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+              <p className="text-xs font-bold truncate">2. Budget Items</p>
+              <span className="rounded-full bg-background/80 border border-border/60 px-2 py-0.5 text-[11px] font-semibold tabular-nums">
+                {pinForm.items.length === 0
+                  ? 'Optional'
+                  : `${pinForm.items.length} · ₱${formatCurrency(draftTotalBudget)}`}
+              </span>
             </div>
+          </button>
+        </nav>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {pinErrors.form && (
+          <div
+            role="alert"
+            className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
+          >
+            {pinErrors.form}
+          </div>
+        )}
+
+        {/* STEP 1: Project Details */}
+        {step === 1 && (
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              goToStep2();
+            }}
+            className="space-y-4"
+          >
+            <div className="rounded-xl border border-border/70 bg-muted/20 p-4 space-y-3.5">
               <div className="space-y-1.5">
-                <Label htmlFor="pin-number" className="text-sm font-semibold">
-                  Pin Number <span className="text-red-500">*</span>
+                <Label htmlFor="pin-project-name" className="text-sm font-semibold">
+                  Project Name{' '}
+                  <span aria-hidden="true" className="text-destructive">
+                    *
+                  </span>
+                  <span className="sr-only">(required)</span>
                 </Label>
                 <Input
-                  id="pin-number"
-                  value={pinForm.pinNumber}
-                  aria-invalid={Boolean(pinErrors.pinNumber)}
-                  className={cn('h-10 text-sm font-mono', inputErrorClass(pinErrors.pinNumber))}
+                  id="pin-project-name"
+                  autoFocus
+                  value={pinForm.projectName}
+                  {...errorProps('pin-project-name', pinErrors.projectName)}
+                  className={cn('h-10 text-sm', inputErrorClass(pinErrors.projectName))}
                   onChange={(e) => {
-                    setPinErrors((prev) => ({ ...prev, pinNumber: undefined, form: undefined }));
-                    setPinForm((prev) => ({ ...prev, pinNumber: e.target.value }));
+                    setPinErrors((prev) => ({ ...prev, projectName: undefined, form: undefined }));
+                    setPinForm((prev) => ({ ...prev, projectName: e.target.value }));
                   }}
-                  placeholder="e.g. 2100.PMFT.BH08.RG05.2610-020"
+                  placeholder="e.g. 2026 PMFTC BA Deployment - MB TTKD Festival 2026"
                   required
                 />
-                <FieldError message={pinErrors.pinNumber} />
+                <FieldError id="pin-project-name-error" message={pinErrors.projectName} />
               </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="pin-status" className="text-sm font-semibold">
-                    Status
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="pin-number" className="text-sm font-semibold">
+                    Pin Number{' '}
+                    <span aria-hidden="true" className="text-destructive">
+                      *
+                    </span>
+                    <span className="sr-only">(required)</span>
                   </Label>
-                  <StatusBadge status={pinForm.status} />
+                  <Input
+                    id="pin-number"
+                    value={pinForm.pinNumber}
+                    {...errorProps('pin-number', pinErrors.pinNumber)}
+                    className={cn('h-10 text-sm font-mono', inputErrorClass(pinErrors.pinNumber))}
+                    onChange={(e) => {
+                      setPinErrors((prev) => ({ ...prev, pinNumber: undefined, form: undefined }));
+                      setPinForm((prev) => ({ ...prev, pinNumber: e.target.value }));
+                    }}
+                    placeholder="e.g. 2100.PMFT.BH08.RG05.2610-020"
+                    required
+                  />
+                  <FieldError id="pin-number-error" message={pinErrors.pinNumber} />
                 </div>
-                <Select
-                  id="pin-status"
-                  value={pinForm.status}
-                  onChange={(e) =>
-                    setPinForm((prev) => ({ ...prev, status: e.target.value as PinStatus }))
-                  }
-                  className="h-10 text-sm"
-                >
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                </Select>
-              </div>
-            </div>
-          </div>
 
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-border/50">
-            <Button type="button" variant="outline" onClick={onClose} disabled={savingPin}>
-              Cancel
-            </Button>
-            <div className="flex flex-col sm:flex-row gap-2">
-              {editingPinId ? (
-                <>
-                  <Button type="submit" variant="outline" disabled={savingPin} className="gap-1.5">
-                    <span>Next: Manage Budget Items</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                  <Button type="button" onClick={() => void onSubmit()} disabled={savingPin}>
-                    {savingPin ? 'Saving PIN...' : 'Save PIN Changes'}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => void onSubmit()}
-                    disabled={savingPin}
-                  >
-                    {savingPin ? 'Creating PIN...' : 'Create PIN Without Items'}
-                  </Button>
-                  <Button type="submit" disabled={savingPin} className="gap-1.5">
-                    <span>Next: Add Budget Items</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </>
-              )}
-            </div>
-          </div>
-        </form>
-      )}
-
-      {/* STEP 2: Budget Items */}
-      {step === 2 && (
-        <div className="space-y-4">
-          {/* PIN Context Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 px-4 py-3">
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-foreground truncate">{pinForm.projectName}</p>
-              <p className="text-xs font-mono text-primary mt-0.5">{pinForm.pinNumber}</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="text-right">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  {pinForm.items.length} Budget Item{pinForm.items.length === 1 ? '' : 's'}
-                </p>
-                <p className="text-base font-extrabold font-mono text-foreground">
-                  ₱{formatCurrency(draftTotalBudget)}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* List Mode */}
-          {itemComposerMode === 'closed' && (
-            <>
-              {pinForm.items.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border bg-muted/10 px-6 py-7 text-center space-y-3">
-                  <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
-                    <FolderKanban className="h-5 w-5" />
-                  </div>
-                  <p className="text-sm font-semibold text-foreground">No budget items added yet</p>
-                  <div>
-                    <Button type="button" onClick={openAddItemComposer} className="gap-1.5">
-                      <Plus className="h-4 w-4" />
-                      Add Budget Item
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
+                <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                      Added Budget Items ({pinForm.items.length})
-                    </h4>
+                    <Label htmlFor="pin-status" className="text-sm font-semibold">
+                      Status
+                    </Label>
+                    <StatusBadge status={pinForm.status} />
+                  </div>
+                  <Select
+                    id="pin-status"
+                    value={pinForm.status}
+                    onChange={(e) =>
+                      setPinForm((prev) => ({ ...prev, status: e.target.value as PinStatus }))
+                    }
+                    className="h-10 text-sm"
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </Select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-border/50">
+              <Button type="button" variant="outline" onClick={onClose} disabled={savingPin}>
+                Cancel
+              </Button>
+              <div className="flex flex-col sm:flex-row gap-2">
+                {editingPinId ? (
+                  <>
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      disabled={savingPin}
+                      className="gap-1.5"
+                    >
+                      <span>Next: Manage Budget Items</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                    <Button type="button" onClick={() => void onSubmit()} loading={savingPin}>
+                      Save PIN Changes
+                    </Button>
+                  </>
+                ) : (
+                  <>
                     <Button
                       type="button"
                       variant="outline"
-                      size="sm"
-                      onClick={openAddItemComposer}
-                      className="h-8 gap-1.5 text-xs"
+                      onClick={() => void onSubmit()}
+                      loading={savingPin}
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add Another Item
+                      Create PIN Without Items
                     </Button>
-                  </div>
+                    <Button type="submit" disabled={savingPin} className="gap-1.5">
+                      <span>Next: Add Budget Items</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          </form>
+        )}
 
-                  <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                    {pinForm.items.map((item, idx) => {
-                      const rowTotal = calculateBudgetItemTotal(
-                        item.quantity,
-                        item.noOfDays,
-                        item.unitCost,
-                      );
-                      return (
-                        <div
-                          key={`${item.budgetId}-${idx}`}
-                          className="rounded-xl border border-border bg-card p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Badge variant="outline" className="font-mono text-[11px] font-bold">
-                                {item.budgetId}
-                              </Badge>
-                              <Badge variant="secondary" className="text-[11px]">
-                                {item.budgetType}
-                              </Badge>
-                              {item.forms && (
-                                <Badge className="bg-primary/15 text-primary border border-primary/30 font-mono text-[10px]">
-                                  {item.forms}
+        {/* STEP 2: Budget Items */}
+        {step === 2 && (
+          <div className="space-y-4">
+            {/* PIN Context Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-foreground truncate">{pinForm.projectName}</p>
+                <p className="text-xs font-mono text-primary mt-0.5">{pinForm.pinNumber}</p>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="text-right">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {pinForm.items.length} budget item{pinForm.items.length === 1 ? '' : 's'}
+                  </p>
+                  <p className="text-base font-extrabold font-mono tabular-nums text-foreground">
+                    ₱{formatCurrency(draftTotalBudget)}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* List Mode */}
+            {itemComposerMode === 'closed' && (
+              <>
+                {pinForm.items.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border bg-muted/10 px-6 py-7 text-center space-y-3">
+                    <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+                      <FolderKanban className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <p className="text-sm font-semibold text-foreground">
+                      No budget items added yet
+                    </p>
+                    <div>
+                      <Button type="button" onClick={openAddItemComposer} className="gap-1.5">
+                        <Plus className="h-4 w-4" />
+                        Add Budget Item
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-foreground">
+                        Added Budget Items ({pinForm.items.length})
+                      </h3>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={openAddItemComposer}
+                        className="h-8 gap-1.5 text-xs"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add Another Item
+                      </Button>
+                    </div>
+
+                    <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                      {pinForm.items.map((item, idx) => {
+                        const rowTotal = calculateBudgetItemTotal(
+                          item.quantity,
+                          item.noOfDays,
+                          item.unitCost,
+                        );
+                        return (
+                          <div
+                            key={`${item.budgetId}-${idx}`}
+                            className="rounded-xl border border-border bg-card p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge
+                                  variant="outline"
+                                  className="font-mono text-[11px] font-bold"
+                                >
+                                  {item.budgetId}
                                 </Badge>
+                                <Badge variant="secondary" className="text-[11px]">
+                                  {item.budgetType}
+                                </Badge>
+                                {item.forms && (
+                                  <Badge variant="primary-soft" className="font-mono text-[11px]">
+                                    {item.forms}
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="text-sm font-semibold text-foreground break-words">
+                                {item.description}
+                              </p>
+                              <p className="text-xs text-muted-foreground font-mono">
+                                {item.quantity} {item.uom || 'unit'} × {item.noOfDays} day
+                                {item.noOfDays === 1 ? '' : 's'} × ₱{formatCurrency(item.unitCost)}
+                              </p>
+                              {(item.glNumber || item.glCategory || item.remarks) && (
+                                <p className="text-[11px] text-muted-foreground">
+                                  {[
+                                    item.glNumber ? `GL: ${item.glNumber}` : '',
+                                    item.glCategory,
+                                    item.remarks,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </p>
                               )}
                             </div>
-                            <p className="text-sm font-semibold text-foreground break-words">
-                              {item.description}
-                            </p>
-                            <p className="text-xs text-muted-foreground font-mono">
-                              {item.quantity} {item.uom || 'unit'} × {item.noOfDays} day
-                              {item.noOfDays === 1 ? '' : 's'} × ₱{formatCurrency(item.unitCost)}
-                            </p>
-                            {(item.glNumber || item.glCategory || item.remarks) && (
-                              <p className="text-[11px] text-muted-foreground">
-                                {[
-                                  item.glNumber ? `GL: ${item.glNumber}` : '',
-                                  item.glCategory,
-                                  item.remarks,
-                                ]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                              </p>
-                            )}
-                          </div>
 
-                          <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                            <span className="text-base font-extrabold font-mono text-primary">
-                              ₱{formatCurrency(rowTotal)}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => openEditItemComposer(idx)}
-                                className="h-7 px-2.5 text-xs gap-1"
-                              >
-                                <Pencil className="h-3 w-3" />
-                                Edit
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => removeDraftRow(idx)}
-                                className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10"
-                                title="Remove budget item"
-                                aria-label={`Remove ${item.budgetId}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
+                            <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                              <span className="text-base font-extrabold font-mono tabular-nums text-primary">
+                                ₱{formatCurrency(rowTotal)}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => openEditItemComposer(idx)}
+                                  className="h-7 px-2.5 text-xs gap-1"
+                                >
+                                  <Pencil className="h-3 w-3" aria-hidden="true" />
+                                  Edit
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => removeDraftRow(idx)}
+                                  className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10"
+                                  title="Remove budget item"
+                                  aria-label={`Remove ${item.budgetId}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </Button>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* Outer Footer (Only visible in List Mode) */}
-              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-border/50">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setStep(1)}
-                  disabled={savingPin}
-                  className="gap-1.5 justify-start"
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                  Back to Details
-                </Button>
-                <div className="flex flex-col-reverse sm:flex-row gap-2">
-                  <Button type="button" variant="outline" onClick={onClose} disabled={savingPin}>
-                    Cancel
+                {/* Outer Footer (Only visible in List Mode) */}
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-border/50">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setStep(1)}
+                    disabled={savingPin}
+                    className="gap-1.5 justify-start"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    Back to Details
                   </Button>
-                  <Button type="button" onClick={() => void onSubmit()} disabled={savingPin}>
-                    {savingPin
-                      ? 'Saving PIN...'
-                      : editingPinId
+                  <div className="flex flex-col-reverse sm:flex-row gap-2">
+                    <Button type="button" variant="outline" onClick={onClose} disabled={savingPin}>
+                      Cancel
+                    </Button>
+                    <Button type="button" onClick={() => void onSubmit()} loading={savingPin}>
+                      {editingPinId
                         ? 'Save PIN Changes'
                         : pinForm.items.length > 0
                           ? `Create PIN (${pinForm.items.length} item${pinForm.items.length === 1 ? '' : 's'})`
                           : 'Create PIN'}
-                  </Button>
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* Focused Item Composer Mode */}
-          {itemComposerMode !== 'closed' && (
-            <form
-              noValidate
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSaveComposerItem(false);
-              }}
-              className="rounded-xl border-2 border-primary/30 bg-card p-4 space-y-4"
-            >
-              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2.5">
-                <h4 className="text-sm font-bold text-foreground">
-                  {itemComposerMode === 'edit' ? 'Edit Budget Item' : 'Add Budget Item'}
-                </h4>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={closeItemComposer}
-                  className="h-8 gap-1 text-xs"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  Back to Item List
-                </Button>
-              </div>
-
-              {lastAddedNotice && (
-                <div
-                  role="status"
-                  className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300"
-                >
-                  <Check className="h-4 w-4 shrink-0" />
-                  <span>{lastAddedNotice}</span>
-                </div>
-              )}
-
-              <BudgetItemFormFields
-                idPrefix="wizard-item"
-                value={draftItem}
-                onChange={setDraftItem}
-                errors={draftItemErrors}
-                onClearError={(field) =>
-                  setDraftItemErrors((prev) => ({ ...prev, [field]: undefined }))
-                }
-                existingItems={existingItemsExcludingEdited}
-                budgetIdTouched={draftBudgetIdTouched}
-                onBudgetIdTouched={() => setDraftBudgetIdTouched(true)}
-                allowAutoSuggestBudgetId={itemComposerMode === 'add'}
-                autoFocusDescription
-                projectedPinTotal={projectedPinTotal}
-                showCatalogPicker={itemComposerMode === 'add'}
-                selectedCatalogCode={draftCatalogCode}
-                onSelectCatalogCode={setDraftCatalogCode}
-                saveToCatalog={draftSaveToCatalog}
-                onSaveToCatalogChange={
-                  itemComposerMode === 'add' ? setDraftSaveToCatalog : undefined
-                }
-              />
-
-              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-border/50">
-                <Button type="button" variant="outline" onClick={closeItemComposer}>
-                  Cancel
-                </Button>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  {itemComposerMode === 'add' && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => handleSaveComposerItem(true)}
-                    >
-                      Save &amp; Add Another
                     </Button>
-                  )}
-                  <Button type="submit">
-                    {itemComposerMode === 'edit' ? 'Update Item' : 'Save Item'}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Focused Item Composer Mode */}
+            {itemComposerMode !== 'closed' && (
+              <form
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSaveComposerItem(false);
+                }}
+                className="rounded-xl border-2 border-primary/30 bg-card p-4 space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+                  <h3 className="text-sm font-bold text-foreground">
+                    {itemComposerMode === 'edit' ? 'Edit Budget Item' : 'Add Budget Item'}
+                  </h3>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={closeItemComposer}
+                    className="h-8 gap-1 text-xs"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    Back to Item List
                   </Button>
                 </div>
-              </div>
-            </form>
-          )}
-        </div>
-      )}
+
+                {lastAddedNotice && (
+                  <div
+                    role="status"
+                    className="flex items-center gap-2 rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-xs font-medium text-success"
+                  >
+                    <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{lastAddedNotice}</span>
+                  </div>
+                )}
+
+                <BudgetItemFormFields
+                  idPrefix="wizard-item"
+                  value={draftItem}
+                  onChange={setDraftItem}
+                  errors={draftItemErrors}
+                  onClearError={(field) =>
+                    setDraftItemErrors((prev) => ({ ...prev, [field]: undefined }))
+                  }
+                  existingItems={existingItemsExcludingEdited}
+                  budgetIdTouched={draftBudgetIdTouched}
+                  onBudgetIdTouched={() => setDraftBudgetIdTouched(true)}
+                  allowAutoSuggestBudgetId={itemComposerMode === 'add'}
+                  autoFocusDescription
+                  projectedPinTotal={projectedPinTotal}
+                  showCatalogPicker={itemComposerMode === 'add'}
+                  selectedCatalogCode={draftCatalogCode}
+                  onSelectCatalogCode={setDraftCatalogCode}
+                  saveToCatalog={draftSaveToCatalog}
+                  onSaveToCatalogChange={
+                    itemComposerMode === 'add' ? setDraftSaveToCatalog : undefined
+                  }
+                />
+
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-border/50">
+                  <Button type="button" variant="outline" onClick={closeItemComposer}>
+                    Cancel
+                  </Button>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    {itemComposerMode === 'add' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => handleSaveComposerItem(true)}
+                      >
+                        Save &amp; Add Another
+                      </Button>
+                    )}
+                    <Button type="submit">
+                      {itemComposerMode === 'edit' ? 'Update Item' : 'Save Item'}
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+      </div>
     </Dialog>
   );
 }

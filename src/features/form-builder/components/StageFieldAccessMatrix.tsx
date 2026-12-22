@@ -1,4 +1,4 @@
-import React, { useCallback, useId, useMemo, useState, useTransition } from 'react';
+import React, { useCallback, useId, useMemo, useState } from 'react';
 import { Check, Copy, Layers, Loader2, Search, ShieldCheck, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
 import { WORKFLOW_ROLES, WORKFLOW_ROLE_LABELS } from './WorkflowStageMatrix';
@@ -50,7 +51,7 @@ export const StageFieldAccessSkeleton: React.FC<{ subtitle?: string }> = ({
   subtitle = 'Configuring Stage Field Access Matrix...',
 }) => {
   return (
-    <Card className="animate-fade-in border-border/70 overflow-hidden shadow-sm">
+    <Card className=" border-border/70 overflow-hidden shadow-sm">
       <CardHeader className="pb-3 border-b border-border/50 bg-muted/20">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-2">
@@ -89,7 +90,7 @@ export const StageFieldAccessSkeleton: React.FC<{ subtitle?: string }> = ({
         </div>
 
         {/* Shimmering Center Status Badge */}
-        <div className="flex items-center justify-center gap-2.5 py-2.5 text-xs text-muted-foreground animate-fade-in">
+        <div className="flex items-center justify-center gap-2.5 py-2.5 text-xs text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin text-primary" />
           <span className="font-medium text-foreground">{subtitle}</span>
         </div>
@@ -141,8 +142,10 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
     const { success: toastSuccess, warning: toastWarning } = useToast();
     // Internal localized search state to prevent re-rendering the parent form builder
     const [fieldSearch, setFieldSearch] = useState('');
-    const [isSwitchingStage, setIsSwitchingStage] = useState(false);
-    const [, startTransition] = useTransition();
+    // Bulk "set all" actions overwrite every row, so they wait for confirmation.
+    const [pendingBulkAccess, setPendingBulkAccess] = useState<
+      '' | 'edit' | 'read' | 'hidden' | null
+    >(null);
 
     // Copy permissions modal state
     const [showCopyModal, setShowCopyModal] = useState(false);
@@ -153,6 +156,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
     const searchInputId = useId();
     const stageSelectId = useId();
     const roleSelectId = useId();
+    const copySourceId = useId();
 
     // Memoize valid selected stage IDs for bulk mode
     const validBulkStageIds = useMemo(
@@ -247,7 +251,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
       );
     }, [fields, fieldSearch]);
 
-    // Handle changing the workflow stage with a smooth micro-transition
+    // Switching stage or role is a synchronous state change: it applies instantly.
     const handleStageChange = useCallback(
       (newStageId: string) => {
         if (newStageId === '__bulk_all__') {
@@ -255,28 +259,13 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
           setBulkSelectedStageIds(workflow.stages.map((s) => s.id));
           return;
         }
-        setIsSwitchingStage(true);
-        startTransition(() => {
-          setPermissionStageId(newStageId);
-        });
-        window.setTimeout(() => {
-          setIsSwitchingStage(false);
-        }, 160);
+        setPermissionStageId(newStageId);
       },
       [workflow.stages, setIsBulkStageMode, setBulkSelectedStageIds, setPermissionStageId],
     );
 
-    // Handle changing the actor role with a smooth micro-transition
     const handleRoleChange = useCallback(
-      (newRole: string) => {
-        setIsSwitchingStage(true);
-        startTransition(() => {
-          setPermissionRole(newRole);
-        });
-        window.setTimeout(() => {
-          setIsSwitchingStage(false);
-        }, 160);
-      },
+      (newRole: string) => setPermissionRole(newRole),
       [setPermissionRole],
     );
 
@@ -410,21 +399,18 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
     }
 
     return (
-      <div className="space-y-4 animate-fade-in">
-        <Card className="border-border/80 shadow-sm overflow-hidden transition-all duration-200">
+      <div className="space-y-4">
+        <Card className="border-border/80 shadow-sm overflow-hidden">
           <CardHeader className="pb-3 border-b border-border/40 bg-muted/10">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <CardTitle className="text-base flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-primary" />
+                  <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
                   <span>Stage Field Access Control</span>
                   {isBulkStageMode && (
-                    <Badge variant="secondary" className="text-[10px] font-normal">
+                    <Badge variant="secondary" className="text-xs font-normal">
                       Bulk Mode ({validBulkStageIds.length} stages)
                     </Badge>
-                  )}
-                  {isSwitchingStage && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
                   )}
                 </CardTitle>
                 <p className="text-xs text-muted-foreground mt-0.5">
@@ -439,7 +425,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                   variant="outline"
                   size="sm"
                   className="text-xs h-8"
-                  onClick={() => setAllFieldPermissions('edit')}
+                  onClick={() => setPendingBulkAccess('edit')}
                   disabled={isBulkStageMode && validBulkStageIds.length === 0}
                   title={
                     isBulkStageMode
@@ -457,7 +443,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                   variant="outline"
                   size="sm"
                   className="text-xs h-8"
-                  onClick={() => setAllFieldPermissions('read')}
+                  onClick={() => setPendingBulkAccess('read')}
                   disabled={isBulkStageMode && validBulkStageIds.length === 0}
                   title={
                     isBulkStageMode
@@ -475,7 +461,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                   variant="outline"
                   size="sm"
                   className="text-xs h-8"
-                  onClick={() => setAllFieldPermissions('')}
+                  onClick={() => setPendingBulkAccess('')}
                   disabled={isBulkStageMode && validBulkStageIds.length === 0}
                   title={
                     isBulkStageMode
@@ -524,9 +510,10 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                           setIsBulkStageMode(false);
                         }
                       }}
-                      className="text-[11px] text-primary hover:underline font-medium flex items-center gap-1 cursor-pointer"
+                      aria-pressed={isBulkStageMode}
+                      className="text-xs text-primary hover:underline font-medium flex items-center gap-1 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <Layers className="h-3 w-3" />
+                      <Layers className="h-3 w-3" aria-hidden="true" />
                       {isBulkStageMode ? 'Single Stage View' : 'Bulk Select Stages'}
                     </button>
                   </div>
@@ -550,7 +537,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                       </Badge>
                       <button
                         type="button"
-                        className="text-[11px] text-muted-foreground hover:text-foreground underline ml-1 cursor-pointer"
+                        className="text-xs text-muted-foreground hover:text-foreground underline ml-1 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={() => setIsBulkStageMode(false)}
                       >
                         Single Stage
@@ -581,7 +568,10 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                     Filter Fields
                   </label>
                   <div className="relative">
-                    <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                    <Search
+                      className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                     <Input
                       id={searchInputId}
                       value={fieldSearch}
@@ -612,7 +602,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                       <Layers className="h-3.5 w-3.5 text-primary" />
                       Select Workflow Stages to Bulk Update:
                     </span>
-                    <div className="flex items-center gap-2 text-[11px]">
+                    <div className="flex items-center gap-2 text-xs">
                       <button
                         type="button"
                         className="text-primary hover:underline font-medium cursor-pointer"
@@ -652,6 +642,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                         <button
                           key={stage.id}
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={() => {
                             setBulkSelectedStageIds((prev) =>
                               prev.includes(stage.id)
@@ -660,16 +651,19 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                             );
                           }}
                           className={cn(
-                            'px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 transition-colors cursor-pointer',
+                            'min-h-8 px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                             isSelected
                               ? 'bg-primary text-primary-foreground border-primary shadow-sm'
                               : 'bg-background text-muted-foreground border-border hover:bg-muted/60 hover:text-foreground',
                           )}
                         >
                           {isSelected ? (
-                            <Check className="h-3 w-3 stroke-[3]" />
+                            <Check className="h-3 w-3 stroke-[3]" aria-hidden="true" />
                           ) : (
-                            <div className="h-2.5 w-2.5 rounded-[2px] border border-muted-foreground/50" />
+                            <span
+                              aria-hidden="true"
+                              className="h-2.5 w-2.5 rounded-[2px] border border-muted-foreground/50"
+                            />
                           )}
                           {stage.label}
                         </button>
@@ -677,7 +671,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                     })}
                   </div>
 
-                  <div className="rounded bg-primary/10 border border-primary/20 px-3 py-1.5 text-[11px] text-foreground flex items-center justify-between">
+                  <div className="rounded bg-primary/10 border border-primary/20 px-3 py-1.5 text-xs text-foreground flex flex-wrap items-center justify-between gap-1">
                     <span>
                       ⚡ <strong>Bulk Mode Active:</strong> Clicking &quot;All Editable&quot;,
                       &quot;All Read-Only&quot;, or changing any field dropdown below updates all{' '}
@@ -685,7 +679,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                       <em>&quot;{permissionRole.replaceAll('_', ' ')}&quot;</em>.
                     </span>
                     {validBulkStageIds.length === 0 && (
-                      <span className="text-amber-500 font-semibold ml-2">
+                      <span className="text-warning font-semibold">
                         Select at least one stage!
                       </span>
                     )}
@@ -695,13 +689,13 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
 
               {/* Single Stage Status Line */}
               {!isBulkStageMode && (
-                <div className="pt-2 border-t border-border/60 flex flex-wrap items-center justify-between text-[11px] text-muted-foreground gap-2">
+                <div className="pt-2 border-t border-border/60 flex flex-wrap items-center justify-between text-xs text-muted-foreground gap-2">
                   <span>
                     Viewing permissions for stage{' '}
                     <strong>&quot;{selectedPermissionStage?.label}&quot;</strong> and role{' '}
                     <strong>&quot;{permissionRole.replaceAll('_', ' ')}&quot;</strong>.
                   </span>
-                  <span className="font-mono text-[10px] bg-muted/60 px-2 py-0.5 rounded border border-border">
+                  <span className="text-xs tabular-nums bg-muted/60 px-2 py-0.5 rounded border border-border">
                     {activeOverridesCount > 0
                       ? `✓ ${activeOverridesCount} custom overrides active`
                       : 'Inheriting role default (no stage overrides)'}
@@ -712,11 +706,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
 
             {/* Field Matrix List */}
             <div
-              className={cn(
-                'grid gap-x-6 gap-y-2 sm:grid-cols-2 transition-opacity duration-150',
-                isSwitchingStage && 'opacity-60 pointer-events-none',
-              )}
-            >
+              className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
               {filteredFields.length === 0 ? (
                 <div className="col-span-full py-8 text-center text-xs text-muted-foreground">
                   No fields match &quot;{fieldSearch}&quot;.
@@ -730,7 +720,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                   return (
                     <div
                       key={field.key}
-                      className="flex items-center justify-between gap-3 border-b border-border/60 py-2.5 hover:bg-muted/30 px-1 rounded transition-colors"
+                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border/60 py-2.5 hover:bg-muted/30 px-1 rounded transition-colors"
                     >
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{field.label}</p>
@@ -740,7 +730,7 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
                       </div>
                       <Select
                         aria-label={`${field.label} access for ${permissionRole}`}
-                        className="w-56 h-8 text-xs shrink-0"
+                        className="w-full sm:w-56 h-8 text-xs shrink-0"
                         value={fieldVal}
                         disabled={isBulkStageMode && validBulkStageIds.length === 0}
                         onChange={(event) =>
@@ -793,8 +783,11 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
 
           <div className="space-y-4 py-2 text-xs">
             <div>
-              <label className="mb-1 block font-semibold text-foreground">Source Stage</label>
+              <label htmlFor={copySourceId} className="mb-1 block font-semibold text-foreground">
+                Source Stage
+              </label>
               <Select
+                id={copySourceId}
                 value={copySourceStageId}
                 onChange={(e) => setCopySourceStageId(e.target.value)}
                 className="h-8 text-xs"
@@ -807,10 +800,12 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
               </Select>
             </div>
 
-            <div>
+            <div role="group" aria-labelledby={`${copySourceId}-targets`}>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="font-semibold text-foreground">Target Stages</label>
-                <div className="flex gap-2 text-[11px]">
+                <p id={`${copySourceId}-targets`} className="font-semibold text-foreground">
+                  Target Stages
+                </p>
+                <div className="flex gap-2 text-xs">
                   <button
                     type="button"
                     className="text-primary hover:underline cursor-pointer"
@@ -860,36 +855,40 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
               </div>
             </div>
 
-            <div>
-              <label className="mb-1 block font-semibold text-foreground">Role Scope</label>
+            <div role="group" aria-labelledby={`${copySourceId}-scope`}>
+              <p id={`${copySourceId}-scope`} className="mb-1 block font-semibold text-foreground">
+                Role Scope
+              </p>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
+                  aria-pressed={copyScope === 'current_role'}
                   onClick={() => setCopyScope('current_role')}
                   className={cn(
-                    'rounded-md border p-2 text-left text-xs transition-colors cursor-pointer',
+                    'rounded-md border p-2 text-left text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     copyScope === 'current_role'
                       ? 'border-primary bg-primary/10 text-primary font-medium'
                       : 'border-border text-muted-foreground hover:bg-muted/30',
                   )}
                 >
                   <div>Current Role Only</div>
-                  <div className="text-[10px] opacity-80 mt-0.5 truncate">
+                  <div className="text-xs opacity-80 mt-0.5 truncate">
                     {permissionRole.replaceAll('_', ' ')}
                   </div>
                 </button>
                 <button
                   type="button"
+                  aria-pressed={copyScope === 'all_roles'}
                   onClick={() => setCopyScope('all_roles')}
                   className={cn(
-                    'rounded-md border p-2 text-left text-xs transition-colors cursor-pointer',
+                    'rounded-md border p-2 text-left text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     copyScope === 'all_roles'
                       ? 'border-primary bg-primary/10 text-primary font-medium'
                       : 'border-border text-muted-foreground hover:bg-muted/30',
                   )}
                 >
                   <div>All Actor Roles</div>
-                  <div className="text-[10px] opacity-80 mt-0.5">Copies full matrix</div>
+                  <div className="text-xs opacity-80 mt-0.5">Copies full matrix</div>
                 </button>
               </div>
             </div>
@@ -914,6 +913,48 @@ export const StageFieldAccessMatrix: React.FC<StageFieldAccessMatrixProps> = Rea
             </Button>
           </DialogFooter>
         </Dialog>
+
+        <ConfirmDialog
+          open={pendingBulkAccess !== null}
+          onOpenChange={(open) => {
+            if (!open) setPendingBulkAccess(null);
+          }}
+          onConfirm={() => {
+            if (pendingBulkAccess === null) return;
+            setAllFieldPermissions(pendingBulkAccess);
+            setPendingBulkAccess(null);
+          }}
+          variant="warning"
+          title={
+            pendingBulkAccess === ''
+              ? 'Reset all field overrides?'
+              : `Set every field to ${pendingBulkAccess === 'edit' ? 'Editable' : 'Read-Only'}?`
+          }
+          description={
+            <>
+              This replaces the access of all {fields.length} fields for{' '}
+              <strong>{WORKFLOW_ROLE_LABELS[permissionRole] ?? permissionRole.replaceAll('_', ' ')}</strong>{' '}
+              {isBulkStageMode ? (
+                <>
+                  across <strong>{validBulkStageIds.length}</strong> selected stage
+                  {validBulkStageIds.length === 1 ? '' : 's'}
+                </>
+              ) : (
+                <>
+                  at stage <strong>{selectedPermissionStage?.label}</strong>
+                </>
+              )}
+              . You can undo it with Undo (Ctrl+Z).
+            </>
+          }
+          confirmText={
+            pendingBulkAccess === ''
+              ? 'Reset Overrides'
+              : pendingBulkAccess === 'edit'
+                ? 'Set All Editable'
+                : 'Set All Read-Only'
+          }
+        />
       </div>
     );
   },

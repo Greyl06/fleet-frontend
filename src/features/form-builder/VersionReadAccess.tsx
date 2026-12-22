@@ -127,7 +127,7 @@ export function VersionReadAccess({
         </p>
       )}
       {!policy ? (
-        <div className="space-y-4 pt-1 animate-fade-in">
+        <div className="space-y-4 pt-1">
           <div className="flex items-center justify-center gap-2.5 py-4 text-xs text-muted-foreground bg-muted/30 rounded-lg border border-border/50">
             <Loader2 className="h-4 w-4 animate-spin text-primary" />
             <span className="font-medium text-foreground">

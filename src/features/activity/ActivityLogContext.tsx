@@ -1,6 +1,28 @@
 import React, { createContext, useContext, useMemo, useState, useCallback, useEffect } from 'react';
 import { useAuth } from '@/features/auth/AuthContext';
 import { apiFetch } from '@/lib/api';
+import { HUE_SOFT, TONE_BAR, type Tone } from '@/lib/tones';
+import {
+  Ban,
+  Check,
+  Circle,
+  CircleCheck,
+  CircleDot,
+  Download,
+  LogIn,
+  LogOut,
+  Pencil,
+  Plus,
+  RotateCw,
+  Send,
+  Settings,
+  Trash2,
+  Truck,
+  Undo2,
+  Upload,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -275,46 +297,56 @@ export function useActivityLog(): ActivityLogContextValue {
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
+/** Categorical module chips (readable in both themes; hues come from `HUE_SOFT`). */
 export const MODULE_COLORS: Record<LogModule, string> = {
-  Fleet: 'bg-blue-500/15 text-blue-400 border-blue-500/25',
-  PMS: 'bg-amber-500/15 text-amber-400 border-amber-500/25',
-  'Work Order': 'bg-violet-500/15 text-violet-400 border-violet-500/25',
-  'Purchase Requisition': 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25',
-  'Form Builder': 'bg-sky-500/15 text-sky-400 border-sky-500/25',
-  TSRF: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/25',
-  'Incident Report': 'bg-rose-500/15 text-rose-400 border-rose-500/25',
-  'User Management': 'bg-indigo-500/15 text-indigo-400 border-indigo-500/25',
-  Roles: 'bg-purple-500/15 text-purple-400 border-purple-500/25',
-  'Reference Data': 'bg-teal-500/15 text-teal-400 border-teal-500/25',
-  Maintenance: 'bg-orange-500/15 text-orange-400 border-orange-500/25',
-  Authentication: 'bg-indigo-500/15 text-indigo-400 border-indigo-500/25',
-  System: 'bg-slate-500/15 text-slate-400 border-slate-500/25',
+  Fleet: HUE_SOFT.blue,
+  PMS: HUE_SOFT.amber,
+  'Work Order': HUE_SOFT.violet,
+  'Purchase Requisition': HUE_SOFT.emerald,
+  'Form Builder': HUE_SOFT.sky,
+  TSRF: HUE_SOFT.cyan,
+  'Incident Report': HUE_SOFT.rose,
+  'User Management': HUE_SOFT.indigo,
+  Roles: HUE_SOFT.purple,
+  'Reference Data': HUE_SOFT.teal,
+  Maintenance: HUE_SOFT.orange,
+  Authentication: HUE_SOFT.fuchsia,
+  System: HUE_SOFT.slate,
+};
+
+/** Severity maps to a status tone; `dot` is the timeline marker, `row` a faint row tint. */
+export const SEVERITY_TONE: Record<LogSeverity, Tone> = {
+  info: 'info',
+  success: 'success',
+  warning: 'warning',
+  error: 'danger',
 };
 
 export const SEVERITY_STYLES: Record<LogSeverity, { dot: string; row: string }> = {
-  info: { dot: 'bg-blue-400', row: '' },
-  success: { dot: 'bg-emerald-400', row: 'bg-emerald-500/3' },
-  warning: { dot: 'bg-amber-400', row: 'bg-amber-500/3' },
-  error: { dot: 'bg-rose-500', row: 'bg-rose-500/5' },
+  info: { dot: TONE_BAR.info, row: '' },
+  success: { dot: TONE_BAR.success, row: '' },
+  warning: { dot: TONE_BAR.warning, row: 'bg-warning/5' },
+  error: { dot: TONE_BAR.danger, row: 'bg-destructive/5' },
 };
 
-export const ACTION_ICONS: Partial<Record<LogAction, string>> = {
-  Created: '＋',
-  Updated: '✎',
-  Deleted: '✕',
-  Approved: '✓',
-  Rejected: '✗',
-  Activated: '◉',
-  Deactivated: '○',
-  Submitted: '→',
-  Dispatched: '⬆',
-  Completed: '★',
-  Login: '⬤',
-  Logout: '⬡',
-  'Permission Changed': '⚙',
-  Published: '✓',
-  Exported: '⬇',
-  Cancelled: '⊘',
-  Returned: '↩',
-  Resubmitted: '↻',
+/** Decorative action glyphs (always render with aria-hidden; the action name is the text). */
+export const ACTION_ICONS: Partial<Record<LogAction, LucideIcon>> = {
+  Created: Plus,
+  Updated: Pencil,
+  Deleted: Trash2,
+  Approved: Check,
+  Rejected: X,
+  Activated: CircleDot,
+  Deactivated: Circle,
+  Submitted: Send,
+  Dispatched: Truck,
+  Completed: CircleCheck,
+  Login: LogIn,
+  Logout: LogOut,
+  'Permission Changed': Settings,
+  Published: Upload,
+  Exported: Download,
+  Cancelled: Ban,
+  Returned: Undo2,
+  Resubmitted: RotateCw,
 };

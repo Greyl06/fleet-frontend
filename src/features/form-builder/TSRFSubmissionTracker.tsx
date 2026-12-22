@@ -354,13 +354,13 @@ export function TSRFSubmissionTracker({
         <Card className="border-amber-500/20 bg-amber-500/5 shadow-xs">
           <CardContent className="flex items-center justify-between p-4">
             <div className="space-y-1">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-amber-600 dark:text-amber-400">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-amber-800 dark:text-amber-400">
                 Pending Approval
               </p>
               <p className="text-2xl font-bold tracking-tight text-foreground">{stats.pending}</p>
               <p className="text-[10px] text-muted-foreground">Awaiting gating/officer</p>
             </div>
-            <div className="rounded-xl bg-amber-500/15 p-2.5 text-amber-600 dark:text-amber-400">
+            <div className="rounded-xl bg-amber-500/15 p-2.5 text-amber-800 dark:text-amber-400">
               <Clock className="h-5 w-5" />
             </div>
           </CardContent>
@@ -370,7 +370,7 @@ export function TSRFSubmissionTracker({
         <Card className="border-emerald-500/20 bg-emerald-500/5 shadow-xs">
           <CardContent className="flex items-center justify-between p-4">
             <div className="space-y-1">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                 Dispatched / Fulfilled
               </p>
               <p className="text-2xl font-bold tracking-tight text-foreground">
@@ -378,7 +378,7 @@ export function TSRFSubmissionTracker({
               </p>
               <p className="text-[10px] text-muted-foreground">Cleared for transit</p>
             </div>
-            <div className="rounded-xl bg-emerald-500/15 p-2.5 text-emerald-600 dark:text-emerald-400">
+            <div className="rounded-xl bg-emerald-500/15 p-2.5 text-emerald-700 dark:text-emerald-400">
               <CheckCircle2 className="h-5 w-5" />
             </div>
           </CardContent>
@@ -488,7 +488,7 @@ export function TSRFSubmissionTracker({
                       className="h-9 gap-1.5 px-2.5 text-xs font-semibold text-emerald-700 border-emerald-600/40 bg-emerald-50/60 hover:bg-emerald-100 hover:text-emerald-800 dark:text-emerald-400 dark:border-emerald-500/40 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/40 shadow-xs"
                       title={`Set v${selectedVer.version} as the active live published template`}
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                       Set as Active
                     </Button>
                   );
@@ -576,7 +576,7 @@ export function TSRFSubmissionTracker({
                 >
                   <span>{tab.label}</span>
                   <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] ${
                       isActive
                         ? 'bg-primary-foreground/20 text-primary-foreground'
                         : 'bg-background text-muted-foreground'
@@ -796,7 +796,7 @@ export function TSRFSubmissionTracker({
                             Late
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                             <CheckCircle2 className="h-3 w-3" />
                             On Time
                           </span>
@@ -814,7 +814,7 @@ export function TSRFSubmissionTracker({
                               : 'outline'
                           }
                           size="sm"
-                          className={`h-8 gap-1.5 px-3 text-xs font-semibold shadow-2xs transition-all ${
+                          className={`h-8 gap-1.5 px-3 text-xs font-semibold shadow-2xs transition ${
                             currentUser?.role === 'department_requester' &&
                             submission.status.toLowerCase() === 'returned'
                               ? 'bg-amber-600 hover:bg-amber-700 text-white border-amber-600'
@@ -982,7 +982,7 @@ export function TSRFSubmissionTracker({
                             Late SLA
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
                             <CheckCircle2 className="h-3 w-3" />
                             On Time
                           </span>

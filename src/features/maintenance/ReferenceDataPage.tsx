@@ -95,10 +95,10 @@ const DENSITY_PADDING: Record<Density, string> = {
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
-  heavy: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
-  medium: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
-  special: 'bg-violet-500/10 text-violet-400 border-violet-500/20',
-  light: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
+  heavy: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20',
+  medium: 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/20',
+  special: 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/20',
+  light: 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20',
 };
 
 // ─── Helper Components ────────────────────────────────────────────────────────
@@ -109,7 +109,7 @@ function StatusBadge({ active }: { active: boolean }) {
       variant={active ? 'default' : 'secondary'}
       className={
         active
-          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold'
+          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold'
           : 'bg-muted text-muted-foreground border border-border'
       }
     >
@@ -283,7 +283,7 @@ function TweakPanel({
   );
 
   return (
-    <div className="w-72 bg-card border border-border rounded-xl shadow-2xl overflow-hidden animate-slide-in-right">
+    <div className="w-72 bg-card border border-border rounded-xl shadow-2xl overflow-hidden animate-pop-in [--pop-origin:top_right]">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/30">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <Settings2 className="h-4 w-4 text-primary" />
@@ -308,7 +308,7 @@ function TweakPanel({
               <button
                 key={d}
                 onClick={() => onChange({ ...settings, density: d })}
-                className={`py-1.5 rounded-md text-xs font-medium transition-all ${
+                className={`py-1.5 rounded-md text-xs font-medium transition ${
                   settings.density === d
                     ? 'bg-card text-foreground shadow-sm border border-border'
                     : 'text-muted-foreground hover:text-foreground'
@@ -908,7 +908,7 @@ export function ReferenceDataPage() {
     `${tweak.striped && i % 2 === 1 ? 'bg-muted/20' : ''} ${tweak.highlightHover ? 'hover:bg-muted/40' : ''} transition-colors`;
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="space-y-5">
       {syncError && (
         <p
           role="alert"
@@ -1098,7 +1098,7 @@ export function ReferenceDataPage() {
               <button
                 type="button"
                 onClick={() => setListCategory('all')}
-                className={`py-1 rounded-md transition-all text-[11px] font-semibold ${
+                className={`py-1 rounded-md transition text-[11px] font-semibold ${
                   listCategory === 'all'
                     ? 'bg-card text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -1109,7 +1109,7 @@ export function ReferenceDataPage() {
               <button
                 type="button"
                 onClick={() => setListCategory('core')}
-                className={`py-1 rounded-md transition-all text-[11px] font-semibold ${
+                className={`py-1 rounded-md transition text-[11px] font-semibold ${
                   listCategory === 'core'
                     ? 'bg-card text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -1120,7 +1120,7 @@ export function ReferenceDataPage() {
               <button
                 type="button"
                 onClick={() => setListCategory('custom')}
-                className={`py-1 rounded-md transition-all text-[11px] font-semibold ${
+                className={`py-1 rounded-md transition text-[11px] font-semibold ${
                   listCategory === 'custom'
                     ? 'bg-card text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -1159,7 +1159,7 @@ export function ReferenceDataPage() {
                       key={list.code}
                       id={`ref-tab-${list.code.toLowerCase()}`}
                       onClick={() => switchTab(list.code)}
-                      className={`w-full text-left p-2.5 rounded-xl transition-all flex items-start gap-2.5 border group ${
+                      className={`w-full text-left p-2.5 rounded-xl transition flex items-start gap-2.5 border group ${
                         isActive
                           ? 'bg-primary/10 border-primary/40 shadow-xs'
                           : 'bg-transparent hover:bg-muted/60 border-transparent hover:border-border/40 text-muted-foreground hover:text-foreground'
@@ -1185,7 +1185,7 @@ export function ReferenceDataPage() {
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
                             <span
-                              className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
                                 isActive
                                   ? 'bg-primary/20 text-primary'
                                   : 'bg-muted text-muted-foreground'
@@ -1220,7 +1220,7 @@ export function ReferenceDataPage() {
                             {list.code}
                           </span>
                           {list.supportsHierarchy && (
-                            <span className="text-[9px] px-1 py-0.2 rounded bg-amber-500/10 text-amber-500 font-medium">
+                            <span className="text-[9px] px-1 py-0.5 rounded bg-amber-500/10 text-amber-800 dark:text-amber-400 font-medium">
                               Tree
                             </span>
                           )}
@@ -1307,7 +1307,7 @@ export function ReferenceDataPage() {
                       <span className="text-muted-foreground">Total:</span>
                       <span className="font-bold text-foreground">{activeItems.length}</span>
                     </div>
-                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                       <span className="font-semibold">{activeCount} Active</span>
                     </div>

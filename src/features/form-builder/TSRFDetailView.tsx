@@ -85,7 +85,7 @@ export function WorkflowActions({
           'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs border-emerald-600 hover:border-emerald-700 font-semibold',
         icon: CheckCircle2,
         pillColor: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
-        modalIconBg: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+        modalIconBg: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
         confirmBtnClass: 'bg-emerald-600 hover:bg-emerald-700 text-white',
         presets: [
           'Approved as requested',
@@ -101,7 +101,7 @@ export function WorkflowActions({
           'border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 shadow-xs font-semibold',
         icon: RotateCcw,
         pillColor: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
-        modalIconBg: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+        modalIconBg: 'bg-amber-500/15 text-amber-800 dark:text-amber-400',
         confirmBtnClass: 'bg-amber-600 hover:bg-amber-700 text-white',
         presets: [
           'Please complete and clarify the passenger list',
@@ -178,7 +178,7 @@ export function WorkflowActions({
               variant={style.variant}
               size="sm"
               disabled={pending}
-              className={`gap-1.5 text-xs whitespace-normal h-auto min-h-8 px-3 py-1.5 transition-all ${style.className}`}
+              className={`gap-1.5 text-xs whitespace-normal h-auto min-h-8 px-3 py-1.5 transition ${style.className}`}
               onClick={() => {
                 setSelected(transition);
                 setComment('');
@@ -187,7 +187,7 @@ export function WorkflowActions({
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
               {transition.reasonRequired && (
-                <span className="rounded bg-black/15 dark:bg-white/15 px-1 py-0.2 text-[9px] font-semibold uppercase tracking-wider">
+                <span className="rounded bg-black/15 dark:bg-white/15 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wider">
                   Req
                 </span>
               )}
@@ -271,7 +271,7 @@ export function WorkflowActions({
                     ? 'Provide specific justification for this action…'
                     : 'Add optional notes for the audit trail…'
                 }
-                className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-xs sm:text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-all resize-y min-h-[80px]"
+                className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-xs sm:text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition resize-y min-h-[80px]"
               />
 
               <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-0.5">
@@ -617,7 +617,7 @@ export function TSRFDetailView({ id: propId }: { id?: string }) {
   return (
     <>
       {/* ─── Screen View (Hidden when printing) ─── */}
-      <div className="space-y-6 animate-fade-in print:hidden">
+      <div className="space-y-6 print:hidden">
         {/* Top Header with Back Button and Print Action */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border/50 pb-4">
           <div className="flex items-start sm:items-center gap-3">
@@ -659,7 +659,7 @@ export function TSRFDetailView({ id: propId }: { id?: string }) {
                 ) : (
                   <Badge
                     variant="outline"
-                    className="gap-1 text-xs border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10"
+                    className="gap-1 text-xs border-emerald-500/30 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10"
                   >
                     <CheckCircle2 className="h-3 w-3" /> On Time SLA
                   </Badge>
@@ -696,10 +696,10 @@ export function TSRFDetailView({ id: propId }: { id?: string }) {
         {canEditReturned && (
           <div
             role="alert"
-            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-950 dark:text-amber-100 text-xs shadow-xs animate-fade-in"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-950 dark:text-amber-100 text-xs shadow-xs"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="p-1 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+              <div className="p-1 rounded-lg bg-amber-500/20 text-amber-800 dark:text-amber-400 shrink-0">
                 <RotateCcw className="h-4 w-4" />
               </div>
               <div className="flex flex-wrap items-center gap-1.5 leading-normal">
@@ -743,10 +743,10 @@ export function TSRFDetailView({ id: propId }: { id?: string }) {
         {!canEditReturned && isReturned && (
           <div
             role="alert"
-            className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-950 dark:text-amber-100 text-xs shadow-xs animate-fade-in"
+            className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-950 dark:text-amber-100 text-xs shadow-xs"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="p-1 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+              <div className="p-1 rounded-lg bg-amber-500/20 text-amber-800 dark:text-amber-400 shrink-0">
                 <RotateCcw className="h-4 w-4" />
               </div>
               <div className="flex flex-wrap items-center gap-1.5 leading-normal">
@@ -785,7 +785,7 @@ export function TSRFDetailView({ id: propId }: { id?: string }) {
         {detail.status === 'rejected' && (
           <div
             role="alert"
-            className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-950 dark:text-rose-100 text-xs shadow-xs animate-fade-in"
+            className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-950 dark:text-rose-100 text-xs shadow-xs"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="p-1 rounded-lg bg-rose-500/20 text-rose-600 dark:text-rose-400 shrink-0">
@@ -795,7 +795,7 @@ export function TSRFDetailView({ id: propId }: { id?: string }) {
                 <span className="font-semibold text-rose-900 dark:text-rose-200">
                   Request Rejected
                 </span>
-                <span className="text-rose-400 dark:text-rose-600">·</span>
+                <span className="text-rose-700 dark:text-rose-600">·</span>
                 {latestRejectionEvent?.comment ? (
                   <span className="text-rose-800/90 dark:text-rose-300/90 italic">
                     &ldquo;{latestRejectionEvent.comment}&rdquo;
@@ -825,7 +825,7 @@ export function TSRFDetailView({ id: propId }: { id?: string }) {
         {detail.status === 'cancelled' && (
           <div
             role="alert"
-            className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-muted-foreground/30 bg-muted/40 text-foreground text-xs shadow-xs animate-fade-in"
+            className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-muted-foreground/30 bg-muted/40 text-foreground text-xs shadow-xs"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="p-1 rounded-lg bg-muted text-muted-foreground shrink-0">
@@ -897,7 +897,7 @@ export function TSRFDetailView({ id: propId }: { id?: string }) {
                   <div className="mx-auto flex max-w-sm flex-col items-center justify-center space-y-2.5">
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-muted-foreground border border-border/60">
                       {detail.visibility === 'restricted' ? (
-                        <ShieldAlert className="h-5 w-5 text-amber-500" />
+                        <ShieldAlert className="h-5 w-5 text-amber-800 dark:text-amber-400" />
                       ) : (
                         <FileText className="h-5 w-5" />
                       )}

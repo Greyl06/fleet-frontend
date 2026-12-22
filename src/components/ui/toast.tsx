@@ -8,6 +8,8 @@ import React, {
   useState,
 } from 'react';
 import { CheckCircle2, XCircle, AlertTriangle, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { prefersReducedMotion } from '@/lib/motion';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -17,7 +19,7 @@ export interface Toast {
   id: string;
   type: ToastType;
   message: string;
-  /** If true the toast will start animating out */
+  /** If true the toast is playing its exit. */
   dismissing?: boolean;
 }
 
@@ -36,54 +38,87 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 
 // Auto-dismiss durations (ms). Error = 0 means never auto-dismiss.
 const AUTO_DISMISS: Record<ToastType, number> = {
-  success: 3000,
-  warning: 5000,
+  success: 4000,
+  warning: 6000,
   error: 0, // manual dismiss only
 };
 
-// How long the exit animation plays before the item is removed from state (ms)
-const EXIT_ANIMATION_DURATION = 320;
+// Matches the 200ms exit transition in index.css (.toast[data-dismissing]).
+const EXIT_DURATION = 200;
+
+interface Timer {
+  handle: ReturnType<typeof setTimeout> | null;
+  remaining: number;
+  startedAt: number;
+}
 
 // ─── Provider ──────────────────────────────────────────────────────────────────
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  // Store timer refs so we can clear them on manual dismiss
-  const timers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  // Auto-dismiss timers, pausable while the user hovers or focuses a toast.
+  const timers = useRef<Map<string, Timer>>(new Map());
+  const exitTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
-  const beginDismiss = useCallback((id: string) => {
-    // Clear any scheduled auto-dismiss timer
-    const t = timers.current.get(id);
-    if (t) {
-      clearTimeout(t);
-      timers.current.delete(id);
-    }
-
-    // Mark the item as dismissing (triggers CSS exit animation)
-    setToasts((prev) =>
-      prev.map((toast) => (toast.id === id ? { ...toast, dismissing: true } : toast)),
-    );
-
-    // After the animation finishes, remove from state
-    const removeTimer = setTimeout(() => {
-      setToasts((prev) => prev.filter((toast) => toast.id !== id));
-    }, EXIT_ANIMATION_DURATION);
-
-    timers.current.set(`${id}-exit`, removeTimer);
+  const clearTimer = useCallback((id: string) => {
+    const timer = timers.current.get(id);
+    if (timer?.handle) clearTimeout(timer.handle);
+    timers.current.delete(id);
   }, []);
+
+  const beginDismiss = useCallback(
+    (id: string) => {
+      clearTimer(id);
+      if (prefersReducedMotion()) {
+        setToasts((prev) => prev.filter((toast) => toast.id !== id));
+        return;
+      }
+      setToasts((prev) =>
+        prev.map((toast) => (toast.id === id ? { ...toast, dismissing: true } : toast)),
+      );
+      const handle = setTimeout(() => {
+        exitTimers.current.delete(handle);
+        setToasts((prev) => prev.filter((toast) => toast.id !== id));
+      }, EXIT_DURATION);
+      exitTimers.current.add(handle);
+    },
+    [clearTimer],
+  );
+
+  const startTimer = useCallback(
+    (id: string, ms: number) => {
+      const handle = setTimeout(() => beginDismiss(id), ms);
+      timers.current.set(id, { handle, remaining: ms, startedAt: Date.now() });
+    },
+    [beginDismiss],
+  );
+
+  const pause = useCallback((id: string) => {
+    const timer = timers.current.get(id);
+    if (!timer?.handle) return;
+    clearTimeout(timer.handle);
+    timer.remaining = Math.max(0, timer.remaining - (Date.now() - timer.startedAt));
+    timer.handle = null;
+  }, []);
+
+  const resume = useCallback(
+    (id: string) => {
+      const timer = timers.current.get(id);
+      if (!timer || timer.handle) return;
+      // Give the reader a moment after the pointer leaves.
+      startTimer(id, Math.max(timer.remaining, 1500));
+    },
+    [startTimer],
+  );
 
   const showToast = useCallback(
     (message: string, type: ToastType = 'success') => {
       const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setToasts((prev) => [...prev, { id, type, message }]);
-
       const delay = AUTO_DISMISS[type];
-      if (delay > 0) {
-        const timer = setTimeout(() => beginDismiss(id), delay);
-        timers.current.set(id, timer);
-      }
+      if (delay > 0) startTimer(id, delay);
     },
-    [beginDismiss],
+    [startTimer],
   );
 
   const success = useCallback((msg: string) => showToast(msg, 'success'), [showToast]);
@@ -94,8 +129,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   // Cleanup all timers on unmount
   useEffect(() => {
     const map = timers.current;
+    const exits = exitTimers.current;
     return () => {
-      map.forEach(clearTimeout);
+      map.forEach((timer) => timer.handle && clearTimeout(timer.handle));
+      exits.forEach(clearTimeout);
     };
   }, []);
 
@@ -107,7 +144,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <ToastContainer toasts={toasts} dismiss={dismiss} />
+      <ToastContainer toasts={toasts} dismiss={dismiss} pause={pause} resume={resume} />
     </ToastContext.Provider>
   );
 }
@@ -124,106 +161,104 @@ export function useToast(): ToastContextValue {
 
 const CONFIG: Record<
   ToastType,
-  { icon: React.ComponentType<{ className?: string }>; classes: string }
+  { icon: React.ComponentType<{ className?: string }>; accent: string; iconClass: string }
 > = {
-  success: {
-    icon: CheckCircle2,
-    classes:
-      'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 [--toast-icon:theme(colors.emerald.400)]',
-  },
-  error: {
-    icon: XCircle,
-    classes: 'border-red-500/30 bg-red-500/10 text-red-300 [--toast-icon:theme(colors.red.400)]',
-  },
-  warning: {
-    icon: AlertTriangle,
-    classes:
-      'border-amber-500/30 bg-amber-500/10 text-amber-300 [--toast-icon:theme(colors.amber.400)]',
-  },
+  success: { icon: CheckCircle2, accent: 'bg-success', iconClass: 'text-success' },
+  error: { icon: XCircle, accent: 'bg-destructive', iconClass: 'text-destructive' },
+  warning: { icon: AlertTriangle, accent: 'bg-warning', iconClass: 'text-warning' },
 };
 
 // ─── Toast Container ───────────────────────────────────────────────────────────
 
-function ToastContainer({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: string) => void }) {
+function ToastContainer({
+  toasts,
+  dismiss,
+  pause,
+  resume,
+}: {
+  toasts: Toast[];
+  dismiss: (id: string) => void;
+  pause: (id: string) => void;
+  resume: (id: string) => void;
+}) {
   if (toasts.length === 0) return null;
 
   return (
-    <div
-      aria-live="polite"
+    <section
       aria-label="Notifications"
-      className="fixed top-5 right-5 z-[10000] flex flex-col gap-2.5 pointer-events-none"
-      style={{ maxWidth: '26rem', width: 'calc(100vw - 2.5rem)' }}
+      className="fixed top-4 right-4 sm:top-5 sm:right-5 z-[10000] flex flex-col pointer-events-none"
+      style={{ maxWidth: '26rem', width: 'calc(100vw - 2rem)' }}
     >
       {toasts.map((toast) => (
-        <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
+        <ToastItem
+          key={toast.id}
+          toast={toast}
+          onDismiss={dismiss}
+          onPause={pause}
+          onResume={resume}
+        />
       ))}
-    </div>
+    </section>
   );
 }
 
 // ─── Individual Toast Item ─────────────────────────────────────────────────────
 
-function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string) => void }) {
-  const { icon: Icon, classes } = CONFIG[toast.type];
+function ToastItem({
+  toast,
+  onDismiss,
+  onPause,
+  onResume,
+}: {
+  toast: Toast;
+  onDismiss: (id: string) => void;
+  onPause: (id: string) => void;
+  onResume: (id: string) => void;
+}) {
+  const { icon: Icon, accent, iconClass } = CONFIG[toast.type];
   const isError = toast.type === 'error';
+  // Enter with a transition (interruptible), not keyframes: flip data-mounted after first paint.
+  const [mounted, setMounted] = useState(() => prefersReducedMotion());
+  useEffect(() => {
+    if (mounted) return;
+    const frame = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(frame);
+  }, [mounted]);
 
   return (
-    <div
-      role="alert"
-      className={[
-        // Layout & shape
-        'pointer-events-auto relative flex items-start gap-3 rounded-xl border px-4 py-3.5 shadow-2xl',
-        // Backdrop blur for glassmorphism
-        'backdrop-blur-sm',
-        // Dark glass base (always rendered over dark/light app)
-        'bg-card/95 border-border',
-        // Slide-in / slide-out animation
-        toast.dismissing ? 'animate-toast-out' : 'animate-toast-in',
-        // Type-specific accent overlay
-        classes,
-      ].join(' ')}
-      style={{ fontFamily: "'Inter', sans-serif" }}
-    >
-      {/* Colored left bar */}
-      <span
-        className="absolute left-0 top-3 bottom-3 w-0.5 rounded-full"
-        style={{
-          background:
-            toast.type === 'success'
-              ? 'rgb(52 211 153)'
-              : toast.type === 'error'
-                ? 'rgb(248 113 113)'
-                : 'rgb(251 191 36)',
-        }}
-      />
-
-      {/* Icon */}
-      <Icon
-        className={`mt-0.5 h-4 w-4 shrink-0 ${
-          toast.type === 'success'
-            ? 'text-emerald-400'
-            : toast.type === 'error'
-              ? 'text-red-400'
-              : 'text-amber-400'
-        }`}
-      />
-
-      {/* Message */}
-      <p className="flex-1 text-sm leading-snug text-foreground font-medium pr-1">
-        {toast.message}
-      </p>
-
-      {/* Dismiss button — always shown but critical for error type */}
-      <button
-        onClick={() => onDismiss(toast.id)}
-        aria-label="Dismiss notification"
-        title={isError ? 'Dismiss' : 'Close'}
-        className={`-mr-1 -mt-0.5 rounded-lg p-1 transition-colors hover:bg-accent focus:outline-none focus:ring-2 focus:ring-primary/40 ${
-          isError ? 'opacity-90' : 'opacity-50 hover:opacity-100'
-        }`}
-      >
-        <X className="h-3.5 w-3.5 text-muted-foreground" />
-      </button>
+    <div className="toast-row" data-dismissing={toast.dismissing ? 'true' : 'false'}>
+      <div className="toast-clip">
+        <div
+          // Errors interrupt; confirmations wait their turn.
+          role={isError ? 'alert' : 'status'}
+          aria-live={isError ? 'assertive' : 'polite'}
+          aria-atomic="true"
+          data-mounted={mounted ? 'true' : 'false'}
+          data-dismissing={toast.dismissing ? 'true' : 'false'}
+          onPointerEnter={() => onPause(toast.id)}
+          onPointerLeave={() => onResume(toast.id)}
+          onFocus={() => onPause(toast.id)}
+          onBlur={() => onResume(toast.id)}
+          className="toast pointer-events-auto relative flex items-start gap-3 overflow-hidden rounded-xl border border-border bg-card/95 px-4 py-3.5 text-card-foreground shadow-xl backdrop-blur-sm"
+        >
+          <span
+            aria-hidden="true"
+            className={cn('absolute left-0 top-3 bottom-3 w-1 rounded-r-full', accent)}
+          />
+          <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', iconClass)} aria-hidden="true" />
+          <p className="flex-1 text-sm leading-snug text-foreground font-medium pr-1">
+            {toast.message}
+          </p>
+          <button
+            type="button"
+            onClick={() => onDismiss(toast.id)}
+            aria-label="Dismiss notification"
+            className="-mr-1.5 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

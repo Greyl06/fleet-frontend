@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button';
 import type { FormLayout } from '../types';
 import type { FormStep } from '../layout';
+import { scrollBehavior } from '@/lib/motion';
 
 type StepError = { path: string; message: string };
 
@@ -30,7 +31,7 @@ interface FormLayoutShellProps {
 
 function scrollIntoViewSafe(element: HTMLElement | null) {
   if (element && typeof element.scrollIntoView === 'function') {
-    element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    element.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   }
 }
 
@@ -64,7 +65,7 @@ function StatusDot({ errorCount, done }: { errorCount: number; done: boolean }) 
         {errorCount}
       </span>
     );
-  if (done) return <Check className="ml-1.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />;
+  if (done) return <Check className="ml-1.5 h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />;
   return null;
 }
 
@@ -145,7 +146,7 @@ function WizardLayout({
             </p>
             <div className="h-1.5 w-full rounded-full bg-muted">
               <div
-                className="h-1.5 rounded-full bg-primary transition-all"
+                className="h-1.5 rounded-full bg-primary transition-[width] duration-200 ease-out"
                 style={{ width: `${((activeIndex + 1) / totalSteps) * 100}%` }}
               />
             </div>
@@ -306,7 +307,7 @@ function TabsLayout({
               aria-selected={selected}
               aria-controls={`${step.id}-panel`}
               onClick={() => setActive(index)}
-              className={`flex shrink-0 items-center rounded-xl px-3.5 py-2 text-sm font-medium transition-all ${
+              className={`flex shrink-0 items-center rounded-xl px-3.5 py-2 text-sm font-medium transition ${
                 selected
                   ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
@@ -390,7 +391,7 @@ function AccordionLayout({
                   <span
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
                       complete && visited.has(index)
-                        ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                        ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                         : showErrors && !complete
                           ? 'border-destructive bg-destructive/10 text-destructive'
                           : 'border-border bg-background text-muted-foreground'
@@ -406,7 +407,7 @@ function AccordionLayout({
                   <span
                     className={`text-[11px] ${
                       complete
-                        ? 'text-emerald-600 dark:text-emerald-400'
+                        ? 'text-emerald-700 dark:text-emerald-400'
                         : showErrors
                           ? 'text-destructive'
                           : 'text-muted-foreground'

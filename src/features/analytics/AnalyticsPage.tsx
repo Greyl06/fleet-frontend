@@ -358,7 +358,7 @@ export function AnalyticsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* KPI 1: Fleet Average CPK */}
             <div className="rounded-xl border border-border bg-card p-5 shadow-xs relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-primary/5 rounded-bl-full pointer-events-none transition-transform group-hover:scale-110" />
+              <div className="absolute top-0 right-0 w-24 h-24 bg-primary/5 rounded-bl-full pointer-events-none" />
               <div className="flex items-center justify-between text-muted-foreground mb-2">
                 <span className="text-xs font-semibold uppercase tracking-wider">
                   Fleet Avg. Cost / KM
@@ -379,12 +379,12 @@ export function AnalyticsPage() {
 
             {/* KPI 2: Total Maintenance Spend */}
             <div className="rounded-xl border border-border bg-card p-5 shadow-xs relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-bl-full pointer-events-none transition-transform group-hover:scale-110" />
+              <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-bl-full pointer-events-none" />
               <div className="flex items-center justify-between text-muted-foreground mb-2">
                 <span className="text-xs font-semibold uppercase tracking-wider">
                   Total Fleet Spend
                 </span>
-                <DollarSign className="h-4 w-4 text-emerald-600" />
+                <DollarSign className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
               </div>
               <div className="flex items-baseline gap-1">
                 <span className="text-3xl font-extrabold text-foreground tracking-tight">
@@ -398,12 +398,12 @@ export function AnalyticsPage() {
 
             {/* KPI 3: Total Tracked Distance */}
             <div className="rounded-xl border border-border bg-card p-5 shadow-xs relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-bl-full pointer-events-none transition-transform group-hover:scale-110" />
+              <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-bl-full pointer-events-none" />
               <div className="flex items-center justify-between text-muted-foreground mb-2">
                 <span className="text-xs font-semibold uppercase tracking-wider">
                   Total Tracked Distance
                 </span>
-                <Gauge className="h-4 w-4 text-blue-600" />
+                <Gauge className="h-4 w-4 text-blue-600 dark:text-blue-400" />
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-3xl font-extrabold text-foreground tracking-tight">
@@ -418,26 +418,26 @@ export function AnalyticsPage() {
 
             {/* KPI 4: Critical Outlier Alert ("Money Pits") */}
             <div className="rounded-xl border border-border bg-card p-5 shadow-xs relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/5 rounded-bl-full pointer-events-none transition-transform group-hover:scale-110" />
+              <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/5 rounded-bl-full pointer-events-none" />
               <div className="flex items-center justify-between text-muted-foreground mb-2">
                 <span className="text-xs font-semibold uppercase tracking-wider">
                   High Cost Outliers
                 </span>
-                <ShieldAlert className="h-4 w-4 text-amber-500" />
+                <ShieldAlert className="h-4 w-4 text-amber-800 dark:text-amber-400" />
               </div>
               <div className="flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold text-amber-600 dark:text-amber-400 tracking-tight">
+                <span className="text-3xl font-extrabold text-amber-800 dark:text-amber-400 tracking-tight">
                   {data.criticalOutliersCount}
                 </span>
                 <span className="text-xs font-semibold text-muted-foreground">Units flagged</span>
               </div>
               <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1">
                 {data.criticalOutliersCount > 0 ? (
-                  <span className="text-amber-600 font-medium">
+                  <span className="text-amber-800 dark:text-amber-400 font-medium">
                     Exceeds 135% of fleet benchmark
                   </span>
                 ) : (
-                  <span className="text-emerald-600 font-medium">
+                  <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                     All units within normal range
                   </span>
                 )}
@@ -450,7 +450,7 @@ export function AnalyticsPage() {
             <div className="rounded-xl border border-amber-500/30 bg-amber-50/50 dark:bg-amber-950/20 p-5 space-y-3 shadow-xs">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <AlertTriangle className="h-5 w-5 text-amber-800 dark:text-amber-400 shrink-0" />
                   <div>
                     <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">
                       High-Cost Vehicle Watchlist (Top Maintenance Outliers)
@@ -504,7 +504,7 @@ export function AnalyticsPage() {
                         </div>
                         <div className="flex justify-between text-muted-foreground">
                           <span>Benchmark Gap:</span>
-                          <span className="font-bold text-amber-600 flex items-center">
+                          <span className="font-bold text-amber-800 dark:text-amber-400 flex items-center">
                             <ArrowUpRight className="h-3 w-3 inline mr-0.5" />+
                             {item.benchmarkComparisonPct}% vs avg
                           </span>
@@ -567,7 +567,7 @@ export function AnalyticsPage() {
                         </div>
                         <div className="w-full bg-muted rounded-full h-2 overflow-hidden flex items-center">
                           <div
-                            className={`h-full rounded-full transition-all duration-500 ${
+                            className={`h-full rounded-full transition-[width] duration-200 ease-out ${
                               type.averageCostPerKm > data.fleetAverageCpk * 1.25
                                 ? 'bg-amber-500'
                                 : 'bg-primary'
@@ -591,7 +591,7 @@ export function AnalyticsPage() {
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-emerald-600" />
+                    <Calendar className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
                     Monthly Maintenance Spend Trend
                   </h3>
                   <span className="text-xs text-muted-foreground">Last 6 Months</span>
@@ -618,7 +618,7 @@ export function AnalyticsPage() {
                         </div>
                         <div className="w-full bg-muted rounded-full h-2 overflow-hidden flex">
                           <div
-                            className="h-full bg-emerald-600 rounded-full transition-all duration-500"
+                            className="h-full bg-emerald-600 rounded-full transition-[width] duration-200 ease-out"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -640,7 +640,7 @@ export function AnalyticsPage() {
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <Building className="h-4 w-4 text-blue-600" />
+                    <Building className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                     Spend by Department
                   </h3>
                   <span className="text-xs text-muted-foreground">Cost Allocation</span>
@@ -841,11 +841,11 @@ export function AnalyticsPage() {
                             </span>
                             <span className="text-[10px] text-muted-foreground block">
                               {row.benchmarkComparisonPct > 0 ? (
-                                <span className="text-amber-600 font-semibold">
+                                <span className="text-amber-800 dark:text-amber-400 font-semibold">
                                   +{row.benchmarkComparisonPct}% vs avg
                                 </span>
                               ) : (
-                                <span className="text-emerald-600 font-semibold">
+                                <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
                                   {row.benchmarkComparisonPct}% vs avg
                                 </span>
                               )}

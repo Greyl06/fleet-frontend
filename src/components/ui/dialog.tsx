@@ -2,6 +2,7 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useExitDelay } from '@/lib/motion';
 
 // Global counter to track active modals for body scroll lock
 let activeModalCount = 0;
@@ -22,6 +23,8 @@ export interface DialogProps {
   showCloseButton?: boolean;
   closeOnBackdropClick?: boolean;
   closeOnEscape?: boolean;
+  /** 'sheet' docks the dialog to the bottom edge on phones (thumb reach); centred from sm up. */
+  placement?: 'center' | 'sheet';
 }
 
 export function Dialog({
@@ -33,6 +36,7 @@ export function Dialog({
   showCloseButton = true,
   closeOnBackdropClick = true,
   closeOnEscape = true,
+  placement = 'center',
 }: DialogProps) {
   const dialogId = React.useId();
   const titleId = `${dialogId}-title`;
@@ -112,42 +116,66 @@ export function Dialog({
     };
   }, [open, dialogId]);
 
-  if (!open) return null;
+  // Keep the dialog mounted briefly after close so its (faster) exit can play.
+  const { mounted, closing } = useExitDelay(open, 150);
+  if (!mounted) return null;
+  const state = closing ? 'closed' : 'open';
+  const isSheet = placement === 'sheet';
 
   const content = (
-    <div className="fixed inset-0 z-[9999] overflow-y-auto" role="presentation">
-      {/* Standardized Dark Tint Backdrop with Blur Effect */}
+    <div
+      className={cn('fixed inset-0 z-[9999] overflow-y-auto', closing && 'pointer-events-none')}
+      role="presentation"
+    >
+      {/* Backdrop: fades only, it never moves. */}
       <div
-        className="fixed inset-0 bg-slate-900/60 dark:bg-black/75 backdrop-blur-sm transition-opacity animate-fade-in"
+        data-state={state}
+        className="dialog-overlay fixed inset-0 bg-slate-900/60 dark:bg-black/75 backdrop-blur-sm"
         onClick={closeOnBackdropClick ? handleClose : undefined}
         aria-hidden="true"
       />
 
-      {/* Centering Wrapper for guaranteed vertical & horizontal centering without clipping */}
-      <div className="flex min-h-full items-center justify-center p-3 sm:p-4 md:p-6 text-center pointer-events-none">
-        {/* Modal Dialog Card */}
+      {/* Centering wrapper: centred card, or a bottom sheet on phones. */}
+      <div
+        className={cn(
+          'flex min-h-full justify-center text-center pointer-events-none',
+          isSheet ? 'items-end sm:items-center sm:p-4 md:p-6' : 'items-center p-3 sm:p-4 md:p-6',
+        )}
+      >
         <div
           ref={cardRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
+          aria-hidden={closing || undefined}
           tabIndex={-1}
+          data-state={state}
+          data-placement={placement}
           className={cn(
-            'relative w-full max-w-lg rounded-2xl border border-border bg-card p-5 sm:p-6 md:p-7 shadow-2xl text-card-foreground text-left pointer-events-auto z-10',
-            'animate-fade-in focus:outline-none my-auto max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100vh-4rem)] overflow-y-auto overscroll-contain',
+            'dialog-card relative w-full max-w-lg border border-border bg-card p-5 sm:p-6 md:p-7 shadow-2xl text-card-foreground text-left pointer-events-auto z-10',
+            'focus:outline-none overflow-y-auto overscroll-contain',
+            isSheet
+              ? 'rounded-t-2xl sm:rounded-2xl max-h-[92dvh] sm:max-h-[calc(100dvh-4rem)] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:my-auto'
+              : 'rounded-2xl my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-4rem)]',
             className,
           )}
           onClick={(e) => e.stopPropagation()}
         >
+          {isSheet && (
+            <div
+              aria-hidden="true"
+              className="mx-auto -mt-2 mb-3 h-1 w-10 rounded-full bg-muted-foreground/30 sm:hidden"
+            />
+          )}
           {showCloseButton && (
             <button
               type="button"
               data-dialog-close
               onClick={handleClose}
-              className="absolute right-3.5 top-3.5 sm:right-4 sm:top-4 rounded-lg p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20"
+              className="absolute right-3 top-3 sm:right-4 sm:top-4 inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="Close"
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
           <DialogTitleIdContext.Provider value={titleId}>{children}</DialogTitleIdContext.Provider>

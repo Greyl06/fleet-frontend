@@ -9,6 +9,7 @@ import { SidebarLayout, PAGE_ROUTES } from '@/components/layout';
 import { RouteLoadingFallback } from '@/components/layout/RouteLoadingFallback';
 import { ToastProvider } from '@/components/ui/toast';
 import { OperationsDataProvider, useOperationsData } from '@/features/operations';
+import { ShieldOff } from 'lucide-react';
 
 // ─── Lazy-loaded Route Components (code-splitting) ────────────────────────────
 
@@ -76,12 +77,15 @@ const ProtectedRoute = React.memo(function ProtectedRoute({
 
   if (!hasPermission(permission)) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-center">
-          <p className="text-4xl mb-3">🚫</p>
-          <h2 className="text-lg font-bold text-foreground mb-1">Access Restricted</h2>
-          <p className="text-muted-foreground text-sm">
-            You don't have permission to view this module.
+      <div className="flex h-full min-h-[300px] items-center justify-center p-6">
+        <div className="max-w-sm text-center">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-muted text-muted-foreground">
+            <ShieldOff className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h1 className="mb-1 text-lg font-bold text-foreground">Access restricted</h1>
+          <p className="text-sm text-muted-foreground">
+            You don't have permission to view this module. Ask an administrator if you need
+            access.
           </p>
         </div>
       </div>
@@ -108,7 +112,13 @@ function InnerApp() {
   const { isAuthenticated, isLoading, currentUser } = useAuth();
   const { notificationCount } = useOperationsData();
 
-  if (isLoading) return <div className="min-h-screen bg-background" />;
+  if (isLoading) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background">
+        <RouteLoadingFallback />
+      </div>
+    );
+  }
   if (!isAuthenticated) return <LoginPage />;
 
   return (

@@ -231,7 +231,7 @@ export function FormDesignPanel({
                   role="radio"
                   aria-checked={selected}
                   onClick={() => selectPreset(preset)}
-                  className={`relative rounded-xl border p-3 text-left transition-all ${
+                  className={`relative rounded-xl border p-3 text-left transition ${
                     selected
                       ? 'border-primary bg-primary/5 ring-1 ring-primary'
                       : 'border-border/70 hover:border-border hover:bg-muted/30'
@@ -435,7 +435,7 @@ function RepeaterDisplayRow({
             role="radio"
             aria-checked={display === value}
             onClick={() => onChange(value)}
-            className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-all ${
+            className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
               display === value
                 ? 'bg-background text-foreground shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'

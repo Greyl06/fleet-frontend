@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Trash2, Lock, Info, CheckCircle2, Loader2 } from 'lucide-react';
+import { Trash2, Lock, Info, CheckCircle2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogTitle } from './dialog';
 import { Button } from './button';
@@ -54,40 +54,32 @@ export function ConfirmDialog({
     await onConfirm();
   };
 
+  // Icon chip + confirm button per intent; colours come from tokens (AA in both themes).
   const variantMap = {
     destructive: {
       defaultIcon: Trash2,
-      iconWrapper:
-        'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20 shadow-sm shadow-red-500/10',
+      iconWrapper: 'bg-destructive/10 text-destructive border-destructive/25',
       buttonVariant: 'destructive' as const,
-      buttonClass: 'bg-red-600 hover:bg-red-700 text-white shadow-sm',
     },
     warning: {
       defaultIcon: Lock,
-      iconWrapper:
-        'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 shadow-sm shadow-amber-500/10',
+      iconWrapper: 'bg-warning/10 text-warning border-warning/25',
       buttonVariant: 'warning' as const,
-      buttonClass: 'shadow-sm',
     },
     info: {
       defaultIcon: Info,
-      iconWrapper:
-        'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20 shadow-sm shadow-sky-500/10',
+      iconWrapper: 'bg-info/10 text-info border-info/25',
       buttonVariant: 'default' as const,
-      buttonClass: '',
     },
     primary: {
       defaultIcon: CheckCircle2,
-      iconWrapper: 'bg-primary/10 text-primary border-primary/20 shadow-sm shadow-primary/10',
+      iconWrapper: 'bg-primary/10 text-primary border-primary/25',
       buttonVariant: 'default' as const,
-      buttonClass: '',
     },
     success: {
       defaultIcon: CheckCircle2,
-      iconWrapper:
-        'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 shadow-sm shadow-emerald-500/10',
+      iconWrapper: 'bg-success/10 text-success border-success/25',
       buttonVariant: 'success' as const,
-      buttonClass: '',
     },
   };
 
@@ -109,11 +101,11 @@ export function ConfirmDialog({
         <div className="flex items-start gap-3.5 sm:gap-4 pr-6 sm:pr-8">
           <div
             className={cn(
-              'flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl border transition-all duration-200',
+              'flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl border',
               config.iconWrapper,
             )}
           >
-            <IconToRender className="h-5 w-5 sm:h-6 sm:w-6" />
+            <IconToRender className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
           </div>
           <div className="space-y-1 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -123,7 +115,7 @@ export function ConfirmDialog({
               {badge}
             </div>
             {description && (
-              <div className="text-xs sm:text-sm text-muted-foreground leading-relaxed break-words">
+              <div className="text-sm text-muted-foreground leading-relaxed break-words">
                 {description}
               </div>
             )}
@@ -140,7 +132,7 @@ export function ConfirmDialog({
             variant="outline"
             onClick={handleClose}
             disabled={isLoading}
-            className="w-full sm:w-auto h-9 sm:h-10 text-xs sm:text-sm font-medium order-2 sm:order-1"
+            className="w-full sm:w-auto h-10 font-medium order-2 sm:order-1"
           >
             {cancelText}
           </Button>
@@ -148,20 +140,11 @@ export function ConfirmDialog({
             type="button"
             variant={config.buttonVariant}
             onClick={handleConfirm}
-            disabled={isLoading || confirmDisabled}
-            className={cn(
-              'w-full sm:w-auto h-9 sm:h-10 text-xs sm:text-sm font-medium order-1 sm:order-2',
-              config.buttonClass,
-            )}
+            disabled={confirmDisabled}
+            loading={isLoading}
+            className="w-full sm:w-auto h-10 font-medium order-1 sm:order-2"
           >
-            {isLoading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Processing...
-              </>
-            ) : (
-              confirmText
-            )}
+            {isLoading ? 'Processing…' : confirmText}
           </Button>
         </div>
       </div>

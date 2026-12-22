@@ -165,10 +165,10 @@ export function DashboardOverview() {
         value: num(statsData?.activeVehicles),
         subtitle: `${pmsApproaching} with PMS due soon`,
         icon: Truck,
-        iconColor: 'text-blue-400',
+        iconColor: 'text-blue-700 dark:text-blue-300',
         iconBg: 'bg-blue-500/10',
         trend: `${num(statsData?.totalVehicles)} in fleet`,
-        trendColor: 'bg-blue-500/10 text-blue-400',
+        trendColor: 'bg-blue-500/10 text-blue-700 dark:text-blue-300',
         isLoading,
       },
       {
@@ -176,11 +176,11 @@ export function DashboardOverview() {
         value: pmsAlerts,
         subtitle: `${pmsDueVehicles} overdue, ${pmsApproaching} approaching`,
         icon: Wrench,
-        iconColor: 'text-amber-400',
+        iconColor: 'text-amber-800 dark:text-amber-300',
         iconBg: 'bg-amber-500/10',
         trend: pmsAlerts > 0 ? 'Action needed' : 'All on schedule',
         trendColor:
-          pmsAlerts > 0 ? 'bg-amber-500/10 text-amber-400' : 'bg-emerald-500/10 text-emerald-400',
+          pmsAlerts > 0 ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
         isLoading,
       },
     );
@@ -192,10 +192,10 @@ export function DashboardOverview() {
       value: pendingPrs,
       subtitle: `${formatPeso(num(statsData?.pendingPrTotalValue))} total value`,
       icon: Shield,
-      iconColor: 'text-violet-400',
+      iconColor: 'text-violet-700 dark:text-violet-300',
       iconBg: 'bg-violet-500/10',
       trend: `${pendingPrs} awaiting approval`,
-      trendColor: 'bg-violet-500/10 text-violet-400',
+      trendColor: 'bg-violet-500/10 text-violet-700 dark:text-violet-300',
       isLoading,
     });
   }
@@ -205,10 +205,10 @@ export function DashboardOverview() {
       value: num(statsData?.openTsrfCount),
       subtitle: `${num(statsData?.dispatchedCount)} dispatched`,
       icon: Calendar,
-      iconColor: 'text-emerald-400',
+      iconColor: 'text-emerald-700 dark:text-emerald-300',
       iconBg: 'bg-emerald-500/10',
       trend: 'Active requests',
-      trendColor: 'bg-emerald-500/10 text-emerald-400',
+      trendColor: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
       isLoading,
     });
   }
@@ -217,25 +217,25 @@ export function DashboardOverview() {
 
   const getActivityVisual = (severity: string, module: string) => {
     if (severity === 'critical' || severity === 'warning') {
-      return { icon: AlertTriangle, color: 'text-amber-400', bg: 'bg-amber-500/10' };
+      return { icon: AlertTriangle, color: 'text-amber-800 dark:text-amber-300', bg: 'bg-amber-500/10' };
     }
     if (severity === 'success') {
-      return { icon: CheckCircle2, color: 'text-emerald-400', bg: 'bg-emerald-500/10' };
+      return { icon: CheckCircle2, color: 'text-emerald-700 dark:text-emerald-300', bg: 'bg-emerald-500/10' };
     }
     if (module.toLowerCase().includes('fleet') || module.toLowerCase().includes('km')) {
-      return { icon: TrendingUp, color: 'text-cyan-400', bg: 'bg-cyan-500/10' };
+      return { icon: TrendingUp, color: 'text-cyan-700 dark:text-cyan-300', bg: 'bg-cyan-500/10' };
     }
     if (module.toLowerCase().includes('procurement') || module.toLowerCase().includes('pr')) {
-      return { icon: Shield, color: 'text-violet-400', bg: 'bg-violet-500/10' };
+      return { icon: Shield, color: 'text-violet-700 dark:text-violet-300', bg: 'bg-violet-500/10' };
     }
     if (module.toLowerCase().includes('logistics') || module.toLowerCase().includes('tsrf')) {
-      return { icon: Clock, color: 'text-blue-400', bg: 'bg-blue-500/10' };
+      return { icon: Clock, color: 'text-blue-700 dark:text-blue-300', bg: 'bg-blue-500/10' };
     }
     return { icon: Info, color: 'text-primary', bg: 'bg-primary/10' };
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6">
       {/* Welcome & Live Refresh Banner */}
       <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent border border-primary/20 rounded-2xl p-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -355,7 +355,7 @@ export function DashboardOverview() {
               icon: Truck,
               label: 'Fleet & KM Monitoring',
               desc: 'Track vehicles and PMS schedules',
-              color: 'text-blue-400',
+              color: 'text-blue-700 dark:text-blue-300',
               bg: 'bg-blue-500/10',
               border: 'border-blue-500/20',
             },
@@ -363,7 +363,7 @@ export function DashboardOverview() {
               icon: Shield,
               label: 'PR Gatekeeper',
               desc: 'Manage purchase requisitions',
-              color: 'text-violet-400',
+              color: 'text-violet-700 dark:text-violet-300',
               bg: 'bg-violet-500/10',
               border: 'border-violet-500/20',
             },
@@ -371,7 +371,7 @@ export function DashboardOverview() {
               icon: Calendar,
               label: 'TSRF Logistics',
               desc: 'Service request & dispatch',
-              color: 'text-emerald-400',
+              color: 'text-emerald-700 dark:text-emerald-300',
               bg: 'bg-emerald-500/10',
               border: 'border-emerald-500/20',
             },
@@ -380,7 +380,7 @@ export function DashboardOverview() {
             return (
               <div
                 key={m.label}
-                className={`p-4 rounded-xl border ${m.border} ${m.bg} hover:scale-[1.02] transition-transform cursor-default`}
+                className={`p-4 rounded-xl border ${m.border} ${m.bg} cursor-default`}
               >
                 <Icon className={`h-6 w-6 ${m.color} mb-2`} />
                 <p className="font-semibold text-foreground text-sm">{m.label}</p>

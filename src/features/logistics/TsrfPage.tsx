@@ -27,7 +27,7 @@ export function TsrfPage() {
   );
 
   return (
-    <div className="animate-fade-in">
+    <div className="">
       <PublishedTsrfForm onSubmit={handleSubmit} />
     </div>
   );

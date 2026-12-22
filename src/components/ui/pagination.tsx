@@ -61,31 +61,41 @@ export function Pagination({
     return pages;
   }, [safeCurrentPage, totalPages]);
 
+  const navButton =
+    'inline-flex items-center justify-center gap-1 h-9 sm:h-8 min-w-9 sm:min-w-8 px-2.5 rounded-md border border-border bg-card text-xs font-medium text-foreground shadow-sm transition-[color,background-color,transform] duration-press ease-out hover:bg-muted/80 active:scale-[0.97] motion-scale disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background';
+
   return (
     <div
       className={cn(
-        'flex flex-col sm:flex-row items-center justify-between gap-4 py-3 px-2 text-sm font-sans',
+        'flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4 py-3 px-2 text-sm',
         className,
       )}
     >
       {/* Left: Info & Items per page */}
-      <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground w-full sm:w-auto justify-between sm:justify-start">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground w-full sm:w-auto justify-between sm:justify-start">
         {showItemCount && (
-          <span>
-            Showing <strong className="font-semibold text-foreground">{startItem}</strong> to{' '}
-            <strong className="font-semibold text-foreground">{endItem}</strong> of{' '}
-            <strong className="font-semibold text-foreground">{totalItems}</strong> entries
+          <span className="tabular-nums" aria-live="polite">
+            {totalItems === 0 ? (
+              'No entries'
+            ) : (
+              <>
+                <strong className="font-semibold text-foreground">
+                  {startItem}–{endItem}
+                </strong>{' '}
+                of <strong className="font-semibold text-foreground">{totalItems}</strong>
+              </>
+            )}
           </span>
         )}
 
         {showItemsPerPage && onItemsPerPageChange && (
-          <div className="flex items-center gap-2">
+          <label className="flex items-center gap-2">
             <span>Rows per page:</span>
             <select
               value={itemsPerPage}
               onChange={(e) => onItemsPerPageChange(Number(e.target.value))}
               aria-label="Items per page"
-              className="h-8 rounded-xl border border-border bg-card px-2.5 py-1 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer shadow-sm transition-colors"
+              className="h-8 rounded-md border border-input bg-card px-2 py-1 text-xs text-foreground cursor-pointer shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {itemsPerPageOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -93,32 +103,39 @@ export function Pagination({
                 </option>
               ))}
             </select>
-          </div>
+          </label>
         )}
       </div>
 
       {/* Right: Navigation Buttons */}
-      <div className="flex items-center gap-1.5 w-full sm:w-auto justify-center sm:justify-end">
-        {/* Previous Button */}
+      <nav
+        aria-label="Pagination"
+        className="flex items-center gap-1.5 w-full sm:w-auto justify-center sm:justify-end"
+      >
         <button
           type="button"
           onClick={() => onPageChange(safeCurrentPage - 1)}
           disabled={safeCurrentPage <= 1}
-          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl border border-border bg-card text-xs font-medium text-foreground hover:bg-muted/80 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+          className={navButton}
           aria-label="Previous Page"
         >
-          <ChevronLeft className="h-3.5 w-3.5" />
+          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="hidden sm:inline">Previous</span>
         </button>
 
-        {/* Page Number Buttons */}
-        <div className="flex items-center gap-1">
+        {/* Phones: compact "Page X of Y" instead of a row of numbers that would overflow. */}
+        <span className="sm:hidden px-2 text-xs text-muted-foreground tabular-nums" aria-hidden="true">
+          Page <strong className="text-foreground">{safeCurrentPage}</strong> of {totalPages}
+        </span>
+
+        <div className="hidden sm:flex items-center gap-1">
           {pageNumbers.map((p, idx) => {
             if (p === 'ellipsis') {
               return (
                 <span
                   key={`ellipsis-${idx}`}
-                  className="px-2 py-1 text-xs text-muted-foreground select-none"
+                  aria-hidden="true"
+                  className="px-1.5 text-xs text-muted-foreground select-none"
                 >
                   …
                 </span>
@@ -132,11 +149,12 @@ export function Pagination({
                 type="button"
                 onClick={() => onPageChange(p)}
                 aria-current={isActive ? 'page' : undefined}
+                aria-label={`Page ${p}`}
                 className={cn(
-                  'h-8 min-w-[2rem] px-2.5 rounded-xl text-xs font-medium transition-all shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20',
-                  isActive
-                    ? 'bg-primary text-primary-foreground font-semibold border border-primary shadow-sm'
-                    : 'border border-border bg-card text-foreground hover:bg-muted/80',
+                  navButton,
+                  'tabular-nums',
+                  isActive &&
+                    'bg-primary text-primary-foreground font-semibold border-primary hover:bg-primary/90',
                 )}
               >
                 {p}
@@ -145,18 +163,17 @@ export function Pagination({
           })}
         </div>
 
-        {/* Next Button */}
         <button
           type="button"
           onClick={() => onPageChange(safeCurrentPage + 1)}
           disabled={safeCurrentPage >= totalPages || totalItems === 0}
-          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl border border-border bg-card text-xs font-medium text-foreground hover:bg-muted/80 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+          className={navButton}
           aria-label="Next Page"
         >
           <span className="hidden sm:inline">Next</span>
-          <ChevronRight className="h-3.5 w-3.5" />
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
-      </div>
+      </nav>
     </div>
   );
 }

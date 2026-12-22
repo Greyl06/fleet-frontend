@@ -263,7 +263,7 @@ function SignatureFieldRenderer(props: FieldRendererProps) {
             {...ariaState(props)}
           />
           {isImage && (
-            <p className="text-[10px] text-emerald-600 dark:text-emerald-400">Signature captured</p>
+            <p className="text-[10px] text-emerald-700 dark:text-emerald-400">Signature captured</p>
           )}
         </div>
       )}

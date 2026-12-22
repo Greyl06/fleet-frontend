@@ -9,6 +9,11 @@ export interface HslColor {
 }
 
 export const AA_TEXT_CONTRAST = 4.5;
+/**
+ * Below this ratio text is unreadable for many users (it fails even the large-text AA level),
+ * so the Theme Editor refuses to publish it. Between this and AA it warns and asks to confirm.
+ */
+export const MIN_PUBLISH_CONTRAST = 3;
 
 function hslToRgb({ h, s, l }: HslColor): [number, number, number] {
   const sat = Math.min(Math.max(s, 0), 100) / 100;
@@ -69,6 +74,11 @@ export function findContrastIssues(colors: ContrastColors): ContrastIssue[] {
   }))
     .filter((pair) => pair.ratio < AA_TEXT_CONTRAST)
     .sort((a, b) => a.ratio - b.ratio);
+}
+
+/** True when a pair is too low to publish at all (below MIN_PUBLISH_CONTRAST). */
+export function isBlockingIssue(issue: ContrastIssue): boolean {
+  return issue.ratio < MIN_PUBLISH_CONTRAST;
 }
 
 export function formatRatio(ratio: number): string {

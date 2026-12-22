@@ -34,16 +34,30 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-[350px] w-full flex-col items-center justify-center p-6 text-center animate-fade-in">
+        <div
+          role="alert"
+          className="flex min-h-[350px] w-full flex-col items-center justify-center p-6 text-center"
+        >
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-destructive/10 text-destructive mb-4 border border-destructive/20">
-            <AlertTriangle className="h-6 w-6" />
+            <AlertTriangle className="h-6 w-6" aria-hidden="true" />
           </div>
           <h2 className="text-lg font-bold text-foreground">
             {this.props.fallbackTitle ?? 'Something went wrong rendering this component'}
           </h2>
-          <p className="mt-1.5 max-w-md text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            {this.state.error?.message ?? 'An unexpected runtime error occurred.'}
+          <p className="mt-1.5 max-w-md text-sm text-muted-foreground leading-relaxed">
+            Try again, or reload the page. If it keeps happening, send the details below to
+            support.
           </p>
+          {this.state.error?.message && (
+            <details className="mt-3 max-w-md text-left text-xs text-muted-foreground">
+              <summary className="cursor-pointer select-none text-center hover:text-foreground">
+                Technical details
+              </summary>
+              <pre className="mt-2 whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 font-mono">
+                {this.state.error.message}
+              </pre>
+            </details>
+          )}
           <div className="mt-5 flex items-center gap-2.5">
             <Button
               type="button"
