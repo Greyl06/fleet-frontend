@@ -52,6 +52,7 @@ export interface AssignedTrip {
   assignedDriver?: string;
   status: string;
   isFlaggedAfterCutoff?: boolean;
+  source?: 'trip_ticket' | 'legacy';
 }
 
 /** A reading this far above the current odometer is more likely a typo than a trip: confirm it. */
@@ -110,6 +111,8 @@ export function DriverQuickLogPage() {
   const [tripToComplete, setTripToComplete] = useState<AssignedTrip | null>(null);
   const [tripEndingKm, setTripEndingKm] = useState<string>('');
   const [tripError, setTripError] = useState<string | null>(null);
+  // Last trip opened: keeps the dialog's content on screen while its exit animation plays.
+  const [dialogTrip, setDialogTrip] = useState<AssignedTrip | null>(null);
 
   // Load vehicles & assigned trips
   const loadDriverData = useCallback(async () => {
@@ -117,8 +120,9 @@ export function DriverQuickLogPage() {
     setVehiclesError(null);
     setTripsError(null);
     try {
-      const [vRes, tRes] = await Promise.all([
+      const [vRes, ttRes, tRes] = await Promise.all([
         apiFetch('/api/vehicles').catch(() => null),
+        apiFetch('/api/trip-tickets?status=issued,in_transit').catch(() => null),
         apiFetch('/api/tsrf').catch(() => null),
       ]);
 
@@ -144,17 +148,60 @@ export function DriverQuickLogPage() {
         );
       }
 
+      const combinedTrips: AssignedTrip[] = [];
+      let loadedAnyTrips = false;
+
+      if (ttRes && ttRes.ok) {
+        loadedAnyTrips = true;
+        const ticketRows = (await ttRes.json()) as Array<{
+          id: string;
+          ticketNumber: string;
+          tsrfNumber: string;
+          projectName: string;
+          serviceProvider?: string | null;
+          dateNeeded?: string | null;
+          callTime?: string | null;
+          assignedVehicleId?: string | null;
+          driverName?: string | null;
+          dropoffPoints?: string[];
+          status: string;
+        }>;
+        for (const ticket of ticketRows) {
+          combinedTrips.push({
+            id: ticket.id,
+            requestNumber: ticket.ticketNumber,
+            department: ticket.serviceProvider || ticket.tsrfNumber,
+            projectName: ticket.projectName,
+            origin: 'Dispatch',
+            destination: ticket.dropoffPoints?.[0] || ticket.tsrfNumber,
+            departureDate: ticket.dateNeeded || '',
+            callTime: ticket.callTime || '',
+            assignedVehicleId: ticket.assignedVehicleId || undefined,
+            assignedDriver: ticket.driverName || undefined,
+            status: ticket.status,
+            source: 'trip_ticket',
+          });
+        }
+      }
+
       if (tRes && tRes.ok) {
+        loadedAnyTrips = true;
         const tData: AssignedTrip[] = await tRes.json();
-        // Filter to trips that are active / dispatched / in progress
-        const active = tData.filter((t) =>
-          ['dispatched', 'in_progress', 'approved', 'dept_approved'].includes(t.status),
-        );
-        setTrips(active);
+        // Filter to legacy trips that are still active / dispatched / in progress
+        const active = tData
+          .filter((t) =>
+            ['dispatched', 'in_progress', 'approved', 'dept_approved'].includes(t.status),
+          )
+          .map((t) => ({ ...t, source: 'legacy' as const }));
+        combinedTrips.push(...active);
+      }
+
+      if (loadedAnyTrips) {
+        setTrips(combinedTrips);
       } else {
         setTripsError(
-          tRes
-            ? `The server couldn't load trips (HTTP ${tRes.status}).`
+          ttRes
+            ? `The server couldn't load trips (HTTP ${ttRes.status}).`
             : "Couldn't reach the server to load trips.",
         );
       }
@@ -354,6 +401,7 @@ export function DriverQuickLogPage() {
 
   const openCompleteTrip = (trip: AssignedTrip) => {
     setTripToComplete(trip);
+    setDialogTrip(trip);
     // Carry over a reading the driver already typed; never pre-fill a guess.
     setTripEndingKm(odometerEntry);
     setTripError(null);
@@ -387,15 +435,25 @@ export function DriverQuickLogPage() {
 
     if (isOnline) {
       try {
+        const isTripTicket = tripToComplete.source === 'trip_ticket';
         const res = await apiFetch(
-          `/api/tsrf/${encodeURIComponent(tripToComplete.id)}/complete-trip`,
+          isTripTicket
+            ? `/api/trip-tickets/${encodeURIComponent(tripToComplete.id)}/actuals`
+            : `/api/tsrf/${encodeURIComponent(tripToComplete.id)}/complete-trip`,
           {
-            method: 'POST',
+            method: isTripTicket ? 'PATCH' : 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              endingKm,
-              assignedVehicleId: selectedVehicle?.id,
-            }),
+            body: JSON.stringify(
+              isTripTicket
+                ? {
+                    status: 'completed',
+                    odoEnd: endingKm,
+                  }
+                : {
+                    endingKm,
+                    assignedVehicleId: selectedVehicle?.id,
+                  },
+            ),
           },
         );
 
@@ -476,7 +534,12 @@ export function DriverQuickLogPage() {
       : `Trip: ${item.requestNumber || item.tsrfId}`;
 
   const retryButton = (
-    <Button type="button" variant="outline" onClick={() => void loadDriverData()} className="gap-1.5">
+    <Button
+      type="button"
+      variant="outline"
+      onClick={() => void loadDriverData()}
+      className="gap-1.5"
+    >
       <RefreshCw className="h-4 w-4" aria-hidden="true" />
       Retry
     </Button>
@@ -806,14 +869,14 @@ export function DriverQuickLogPage() {
                   className="flex items-baseline justify-center gap-2 py-2"
                 >
                   {hasEntry ? (
-                    <span className="font-mono tabular-nums text-5xl sm:text-6xl font-extrabold tracking-tight text-foreground">
+                    <span className="font-mono tabular-nums text-5xl sm:text-6xl font-semibold tracking-tight text-foreground">
                       {Number(odometerEntry).toLocaleString()}
                     </span>
                   ) : (
                     <>
                       <span
                         aria-hidden="true"
-                        className="font-mono tabular-nums text-5xl sm:text-6xl font-extrabold tracking-tight text-muted-foreground/40"
+                        className="font-mono tabular-nums text-5xl sm:text-6xl font-semibold tracking-tight text-muted-foreground/40"
                       >
                         {selectedVehicle ? baseKm.toLocaleString() : '0'}
                       </span>
@@ -944,7 +1007,7 @@ export function DriverQuickLogPage() {
                 loading={isSubmitting}
                 disabled={!canSubmit}
                 aria-describedby={odometerError ? 'odometer-error' : undefined}
-                className="w-full h-14 rounded-2xl text-base font-bold gap-2 shadow-lg shadow-primary/20"
+                className="w-full h-14 rounded-2xl text-base font-semibold gap-2 shadow-sm"
               >
                 {!isSubmitting && <Send className="h-5 w-5" aria-hidden="true" />}
                 <span>
@@ -1012,7 +1075,10 @@ export function DriverQuickLogPage() {
 
                     <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
                       <span>{trip.origin}</span>
-                      <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                      <ArrowRight
+                        className="h-3.5 w-3.5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
                       <span className="sr-only">to</span>
                       <span>{trip.destination}</span>
                     </div>
@@ -1064,7 +1130,7 @@ export function DriverQuickLogPage() {
         closeOnBackdropClick={!isSubmitting}
         closeOnEscape={!isSubmitting}
       >
-        {tripToComplete && (
+        {dialogTrip && (
           <form
             noValidate
             onSubmit={(e) => {
@@ -1074,16 +1140,16 @@ export function DriverQuickLogPage() {
           >
             <DialogHeader>
               <DialogTitle>Complete Trip</DialogTitle>
-              <DialogDescription>{tripToComplete.requestNumber}</DialogDescription>
+              <DialogDescription>{dialogTrip.requestNumber}</DialogDescription>
             </DialogHeader>
 
             <div className="space-y-4 text-sm">
               <div className="p-3 rounded-xl bg-muted/40 space-y-1">
                 <p className="font-semibold text-foreground">
-                  {tripToComplete.origin} → {tripToComplete.destination}
+                  {dialogTrip.origin} → {dialogTrip.destination}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Department: {tripToComplete.department} · Project: {tripToComplete.projectName}
+                  Department: {dialogTrip.department} · Project: {dialogTrip.projectName}
                 </p>
               </div>
 
@@ -1192,8 +1258,8 @@ export function DriverQuickLogPage() {
                     </p>
                     {item.rejected ? (
                       <p className="text-xs text-destructive mt-0.5">
-                        Refused by the server: {item.error}. It won't be retried — remove it and
-                        log the correct reading.
+                        Refused by the server: {item.error}. It won't be retried — remove it and log
+                        the correct reading.
                       </p>
                     ) : (
                       item.error && (

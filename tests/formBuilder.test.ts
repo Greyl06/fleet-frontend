@@ -818,7 +818,14 @@ describe('TSRF form definition', () => {
       actorRole: 'approver',
       createdAt: '2026-10-01T11:00:00.000Z',
     });
-    expect(getWorkflowApprovalStamps([])).toEqual({ finance: null, approval: null });
+    expect(getWorkflowApprovalStamps([])).toEqual({
+      requestor: null,
+      buHead: null,
+      ce: null,
+      cfo: null,
+      finance: null,
+      approval: null,
+    });
   });
 
   it('accepts seeded nested keys and rejects duplicate root keys and missing LOVs', () => {

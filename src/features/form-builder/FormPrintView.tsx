@@ -32,6 +32,10 @@ interface WorkflowStamp {
 }
 
 export function getWorkflowApprovalStamps(events: FormPrintWorkflowEvent[]): {
+  requestor: WorkflowStamp | null;
+  buHead: WorkflowStamp | null;
+  ce: WorkflowStamp | null;
+  cfo: WorkflowStamp | null;
   finance: WorkflowStamp | null;
   approval: WorkflowStamp | null;
 } {
@@ -50,9 +54,34 @@ export function getWorkflowApprovalStamps(events: FormPrintWorkflowEvent[]): {
         }
       : null;
 
+  const requestor = toStamp(
+    latestEvent((event) => event.fromStage === null && event.toStage === 'submitted'),
+  );
+  const buHead = toStamp(
+    latestEvent(
+      (event) => event.fromStage === 'submitted' && event.toStage === 'fleet_pre_plotting',
+    ),
+  );
+  const ce = toStamp(
+    latestEvent((event) => event.fromStage === 'ce_approval' && event.toStage === 'cfo_approval'),
+  );
+  const cfo = toStamp(
+    latestEvent(
+      (event) => event.fromStage === 'cfo_approval' && event.toStage === 'fleet_acknowledgement',
+    ),
+  );
+  const legacyFinance = toStamp(
+    latestEvent((event) => event.fromStage === 'finance_verification'),
+  );
+  const legacyApproval = toStamp(latestEvent((event) => event.toStage === 'approval'));
+
   return {
-    finance: toStamp(latestEvent((event) => event.fromStage === 'finance_verification')),
-    approval: toStamp(latestEvent((event) => event.toStage === 'approval')),
+    requestor,
+    buHead,
+    ce,
+    cfo,
+    finance: legacyFinance ?? cfo,
+    approval: legacyApproval ?? ce,
   };
 }
 
@@ -275,40 +304,31 @@ export function FormPrintView({
         ))}
       <section
         className="form-print-approvals"
-        aria-label="Finance and approval stamps and signatures"
+        aria-label="Approval stamps and signatures"
       >
-        <h2>Finance and Approval Stamps and Signatures</h2>
-        <div className="form-print-approval-grid">
-          <div>
-            <h3>Finance Verification</h3>
-            <span>Verified by</span>
-            <strong>{approvalStamps.finance?.actorName ?? ' '}</strong>
-            <span>Role</span>
-            <strong>{approvalStamps.finance?.actorRole ?? ' '}</strong>
-            <span>Signature</span>
-            <strong aria-label="Finance verification signature"> </strong>
-            <span>Date</span>
-            <strong>
-              {approvalStamps.finance
-                ? new Date(approvalStamps.finance.createdAt).toLocaleString()
-                : ' '}
-            </strong>
-          </div>
-          <div>
-            <h3>Approval</h3>
-            <span>Approved by</span>
-            <strong>{approvalStamps.approval?.actorName ?? ' '}</strong>
-            <span>Role</span>
-            <strong>{approvalStamps.approval?.actorRole ?? ' '}</strong>
-            <span>Signature</span>
-            <strong aria-label="Approval signature"> </strong>
-            <span>Date</span>
-            <strong>
-              {approvalStamps.approval
-                ? new Date(approvalStamps.approval.createdAt).toLocaleString()
-                : ' '}
-            </strong>
-          </div>
+        <h2>Approvals &amp; Sign-Offs</h2>
+        <div
+          className="form-print-approval-grid"
+          style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}
+        >
+          {[
+            { heading: 'Requested by', subtitle: 'Requestor', stamp: approvalStamps.requestor },
+            { heading: 'Noted by', subtitle: 'BU Head', stamp: approvalStamps.buHead },
+            { heading: 'Approved by', subtitle: 'CE Head', stamp: approvalStamps.approval },
+            { heading: 'Approved by', subtitle: 'Chief Finance Officer', stamp: approvalStamps.finance },
+          ].map(({ heading, subtitle, stamp }) => (
+            <div key={subtitle}>
+              <h3>{heading}</h3>
+              <span>{subtitle}</span>
+              <strong>{stamp?.actorName ?? ' '}</strong>
+              <span>Role</span>
+              <strong>{stamp?.actorRole ?? ' '}</strong>
+              <span>Signature</span>
+              <strong aria-label={`${subtitle} signature`}> </strong>
+              <span>Date</span>
+              <strong>{stamp ? new Date(stamp.createdAt).toLocaleString() : ' '}</strong>
+            </div>
+          ))}
         </div>
       </section>
       <footer className="form-print-footer">

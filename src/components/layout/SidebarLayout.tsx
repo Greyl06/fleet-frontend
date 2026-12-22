@@ -32,6 +32,7 @@ import {
   Paintbrush,
   Gauge,
   TrendingUp,
+  Ticket,
   X,
 } from 'lucide-react';
 
@@ -43,6 +44,7 @@ export type AppPage =
   | 'fleet'
   | 'analytics'
   | 'tsrf'
+  | 'trip_tickets'
   | 'procurement'
   | 'maintenance_ref'
   | 'users'
@@ -59,6 +61,7 @@ export const PAGE_ROUTES: Record<AppPage, string> = {
   fleet: '/fleet',
   analytics: '/analytics',
   tsrf: '/tsrf',
+  trip_tickets: '/trip-tickets',
   procurement: '/procurement',
   reports: '/reports',
   users: '/users',
@@ -89,6 +92,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'fleet', label: 'Fleet & KM Monitoring', icon: Wrench, permission: 'view:fleet' },
   { id: 'analytics', label: 'TCO & Cost / KM', icon: TrendingUp, permission: 'view:analytics' },
   { id: 'tsrf', label: 'TSRF Logistics', icon: Calendar, permission: 'view:tsrf' },
+  { id: 'trip_tickets', label: 'Trip Tickets', icon: Ticket, permission: 'view:tsrf' },
   { id: 'procurement', label: 'PR Gatekeeper', icon: Shield, permission: 'view:procurement' },
   { id: 'reports', label: 'Reports', icon: Package, permission: 'view:reports' },
 ];
@@ -107,7 +111,7 @@ const SETTINGS_ITEMS: NavItem[] = [
   { id: 'form_builder', label: 'Form Builder', icon: Copy, permission: 'view:forms' },
 ];
 
-const APP_NAME = 'Hulma Fleet Hub';
+const APP_NAME = 'Fleet Hub';
 const COLLAPSE_KEY = 'fleet_sidebar_collapsed';
 
 function labelForPath(pathname: string): string {
@@ -182,8 +186,7 @@ function SidebarContent({
         </div>
         {!collapsed && (
           <div className="min-w-0">
-            <p className="text-sm font-bold leading-tight text-foreground">{APP_NAME}</p>
-            <p className="text-xs leading-tight text-muted-foreground">Management System</p>
+            <p className="text-sm font-semibold leading-tight text-foreground">{APP_NAME}</p>
           </div>
         )}
       </div>

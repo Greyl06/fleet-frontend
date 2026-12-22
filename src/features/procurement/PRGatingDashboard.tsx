@@ -37,6 +37,11 @@ export interface PurchaseRequisitionItem {
   status: 'draft' | 'pending' | 'approved' | 'rejected';
   purpose: string;
   approvedBy?: string | null;
+  sourceSubmissionId?: string | null;
+  sourceSubmissionNumber?: string | null;
+  allocationType?: string | null;
+  externalSyncStatus?: 'not_applicable' | 'ready' | 'sent' | 'synced' | 'failed';
+  externalReferenceNumber?: string | null;
 }
 
 export interface RepairWorkOrderItem {
@@ -498,3 +503,699 @@ export function PRGatingDashboard({
     (w) => w.procurementFulfillmentStatus === 'pending_pr_approval',
   ).length;
 
+  const showFieldError = (key: keyof typeof prErrors) => prFormSubmitted && prErrors[key] !== null;
+
+  return (
+    <div className="space-y-6">
+      {/* How the gate works + primary action */}
+      <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <ShieldCheck className="h-5 w-5 shrink-0 text-primary mt-0.5" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="font-semibold text-foreground text-sm">How the PR gate works</p>
+            <p className="text-sm text-muted-foreground mt-0.5 max-w-[70ch]">
+              A work order stays locked until Finance approves its purchase requisition. Once
+              unlocked, Procurement sends the vehicle to the shop, records the repair, and releases
+              it back to the fleet.
+            </p>
+          </div>
+        </div>
+        <Button
+          size="sm"
+          className="shrink-0 gap-1 self-start"
+          onClick={() => (showCreatePr ? closeCreatePr() : setShowCreatePr(true))}
+          aria-expanded={showCreatePr}
+          aria-controls="draft-pr-form"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" /> Draft PR
+        </Button>
+      </div>
+
+      {/* Draft PR form (opened by the user, so it may fade in) */}
+      {showCreatePr && (
+        <Card id="draft-pr-form" className="border-primary/40 animate-fade-in">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Draft new purchase requisition</CardTitle>
+            <CardDescription>It goes to Finance for approval once submitted.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleCreatePrSubmit} noValidate className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_2fr_1fr]">
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-pr-department">Department</Label>
+                  <Input
+                    id="new-pr-department"
+                    value={newPrDept}
+                    onChange={(e) => setNewPrDept(e.target.value)}
+                    aria-invalid={showFieldError('department') || undefined}
+                    aria-describedby={
+                      showFieldError('department') ? 'new-pr-department-error' : undefined
+                    }
+                  />
+                  {showFieldError('department') && (
+                    <p id="new-pr-department-error" className="text-xs text-destructive">
+                      {prErrors.department}
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-pr-purpose">Purpose</Label>
+                  <Input
+                    id="new-pr-purpose"
+                    placeholder="e.g. Brake replacement"
+                    value={newPrPurpose}
+                    onChange={(e) => setNewPrPurpose(e.target.value)}
+                    aria-invalid={showFieldError('purpose') || undefined}
+                    aria-describedby={showFieldError('purpose') ? 'new-pr-purpose-error' : undefined}
+                  />
+                  {showFieldError('purpose') && (
+                    <p id="new-pr-purpose-error" className="text-xs text-destructive">
+                      {prErrors.purpose}
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-pr-amount">Estimated cost (PHP)</Label>
+                  <Input
+                    id="new-pr-amount"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    step={1}
+                    placeholder="0"
+                    value={newPrAmount}
+                    onChange={(e) => setNewPrAmount(e.target.value)}
+                    className="font-mono tabular-nums"
+                    aria-invalid={showFieldError('amount') || undefined}
+                    aria-describedby={showFieldError('amount') ? 'new-pr-amount-error' : undefined}
+                  />
+                  {showFieldError('amount') && (
+                    <p id="new-pr-amount-error" className="text-xs text-destructive">
+                      {prErrors.amount}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={closeCreatePr}
+                  disabled={creatingPr}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" loading={creatingPr}>
+                  {creatingPr ? 'Submitting…' : 'Submit for Finance Review'}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ─── Section 1: Purchase Requisitions ────────────────────────────── */}
+      <Card>
+        <CardHeader className="border-b border-border/40 pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <CardTitle>1. Purchase requisitions</CardTitle>
+              <CardDescription>Finance approves each spend before work can start.</CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline" className="tabular-nums">
+                {prs.length} requisitions
+              </Badge>
+              {pendingPrCount > 0 && (
+                <Badge variant="warning-soft" className="tabular-nums">
+                  {pendingPrCount} pending approval
+                </Badge>
+              )}
+            </div>
+          </div>
+        </CardHeader>
+
+        {/* PR toolbar */}
+        <div className="p-4 bg-muted/20 border-b border-border/40 space-y-3">
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            <SearchField
+              id="pr-search"
+              label="Search purchase requisitions"
+              placeholder="Search PR #, purpose, department, or approver..."
+              value={prSearchQuery}
+              onChange={setPrSearchQuery}
+            />
+
+            <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
+              <Select
+                value={prStatusFilter}
+                onChange={(e) => setPrStatusFilter(e.target.value)}
+                aria-label="Filter by PR status"
+                className="h-9 text-sm sm:w-auto"
+              >
+                <option value="all">All PR states</option>
+                <option value="pending">Pending Finance</option>
+                <option value="approved">Approved</option>
+                <option value="draft">Draft</option>
+                <option value="rejected">Rejected</option>
+              </Select>
+
+              <Select
+                value={prDeptFilter}
+                onChange={(e) => setPrDeptFilter(e.target.value)}
+                aria-label="Filter by department"
+                className="h-9 text-sm sm:w-auto"
+              >
+                <option value="all">All departments</option>
+                {prDepartments.map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept}
+                  </option>
+                ))}
+              </Select>
+
+              <Select
+                value={prSortBy}
+                onChange={(e) =>
+                  setPrSortBy(e.target.value as 'newest' | 'amount_desc' | 'amount_asc' | 'dept')
+                }
+                aria-label="Sort purchase requisitions"
+                className="h-9 text-sm sm:w-auto"
+              >
+                <option value="newest">Sort: Default</option>
+                <option value="amount_desc">Amount (high to low)</option>
+                <option value="amount_asc">Amount (low to high)</option>
+                <option value="dept">Department (A–Z)</option>
+              </Select>
+
+              {hasPrActiveFilters && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleResetPrFilters}
+                  className="h-9 gap-1"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Reset
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+            Showing <strong className="text-foreground">{filteredPrs.length}</strong> of{' '}
+            <strong className="text-foreground">{prs.length}</strong> requisitions
+            {hasPrActiveFilters && (
+              <Badge variant="primary-soft" className="ml-2">
+                Filtered
+              </Badge>
+            )}
+          </p>
+        </div>
+
+        <CardContent className="pt-4">
+          {prs.length === 0 && isInitialLoading ? (
+            <ListSkeleton rows={3} label="Loading purchase requisitions…" />
+          ) : prs.length === 0 && loadStatus === 'error' ? (
+            <EmptyState
+              icon={CloudOff}
+              title="Purchase requisitions couldn't be loaded"
+              description="This list may not be empty. Try loading it again."
+              action={
+                onRetryLoad && (
+                  <Button variant="outline" size="sm" onClick={onRetryLoad}>
+                    Retry
+                  </Button>
+                )
+              }
+            />
+          ) : prs.length === 0 ? (
+            <EmptyState
+              icon={FileText}
+              title="No purchase requisitions yet"
+              description="Draft a PR to request Finance approval for a repair or purchase."
+              action={
+                <Button size="sm" onClick={() => setShowCreatePr(true)} className="gap-1">
+                  <Plus className="h-4 w-4" aria-hidden="true" /> Draft PR
+                </Button>
+              }
+            />
+          ) : filteredPrs.length === 0 ? (
+            <EmptyState
+              icon={SearchX}
+              title="No matching purchase requisitions"
+              description="No purchase requisitions matched your search or filters."
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetPrFilters}
+                  className="gap-1.5"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Clear filters
+                </Button>
+              }
+            />
+          ) : (
+            <>
+              {/* Desktop table */}
+              <div className="hidden md:block overflow-x-auto rounded-lg border border-border">
+                <table className="min-w-full divide-y divide-border text-left text-sm">
+                  <thead className="bg-muted/50">
+                    <tr>
+                      <th scope="col" className={TH}>
+                        Requisition ID
+                      </th>
+                      <th scope="col" className={TH}>
+                        Unit / dept
+                      </th>
+                      <th scope="col" className={TH}>
+                        Purpose
+                      </th>
+                      <th scope="col" className={cn(TH, 'text-right')}>
+                        Est. cost
+                      </th>
+                      <th scope="col" className={TH}>
+                        Status
+                      </th>
+                      <th scope="col" className={cn(TH, 'text-right')}>
+                        Decision
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {paginatedPrs.map((pr) => (
+                      <tr key={pr.id} className="hover:bg-muted/30 transition-colors">
+                        <td className="py-3 px-4 font-mono text-xs font-medium text-foreground whitespace-nowrap">
+                          <div>{pr.prNumber}</div>
+                          {pr.sourceSubmissionNumber && (
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                              <Badge variant="outline" className="text-[10px] font-mono">
+                                {pr.sourceSubmissionNumber}
+                              </Badge>
+                              {pr.externalSyncStatus === 'ready' && (
+                                <Badge variant="info-soft" className="text-[10px]">
+                                  Ready for PR System
+                                </Badge>
+                              )}
+                              {pr.externalSyncStatus === 'synced' && (
+                                <Badge variant="success-soft" className="text-[10px]">
+                                  Synced
+                                </Badge>
+                              )}
+                              {pr.externalSyncStatus === 'failed' && (
+                                <Badge variant="destructive-soft" className="text-[10px]">
+                                  Sync failed
+                                </Badge>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-muted-foreground">{pr.department}</td>
+                        <td className="py-3 px-4 text-foreground">{pr.purpose}</td>
+                        <td className="py-3 px-4 text-right font-mono font-medium tabular-nums whitespace-nowrap">
+                          {formatPeso(pr.amount)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <PrStatusBadge status={pr.status} />
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {canApprovePr(pr) && (
+                            <ApproveSpendButton
+                              busy={busyIds.has(pr.id)}
+                              onClick={() => setPendingDecision({ kind: 'approve_pr', pr })}
+                            />
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile cards */}
+              <ul className="md:hidden space-y-3">
+                {paginatedPrs.map((pr) => (
+                  <li key={pr.id} className="p-4 rounded-xl border border-border bg-card space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono font-semibold text-sm text-foreground">
+                          {pr.prNumber}
+                        </p>
+                        {pr.sourceSubmissionNumber && (
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                            <Badge variant="outline" className="text-[10px] font-mono">
+                              {pr.sourceSubmissionNumber}
+                            </Badge>
+                            {pr.externalSyncStatus === 'ready' && (
+                              <Badge variant="info-soft" className="text-[10px]">
+                                Ready
+                              </Badge>
+                            )}
+                          </div>
+                        )}
+                        <p className="text-xs text-muted-foreground">{pr.department}</p>
+                      </div>
+                      <PrStatusBadge status={pr.status} className="shrink-0" />
+                    </div>
+
+                    <p className="text-sm text-foreground">{pr.purpose}</p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-mono font-semibold text-sm text-foreground tabular-nums">
+                        {formatPeso(pr.amount)}
+                      </p>
+                      {canApprovePr(pr) && (
+                        <ApproveSpendButton
+                          busy={busyIds.has(pr.id)}
+                          className="h-10"
+                          onClick={() => setPendingDecision({ kind: 'approve_pr', pr })}
+                        />
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+
+              {filteredPrs.length > 0 && (
+                <div className="pt-3 border-t border-border/40 mt-3">
+                  <Pagination
+                    currentPage={prCurrentPage}
+                    totalItems={filteredPrs.length}
+                    itemsPerPage={prPageSize}
+                    onPageChange={setPrCurrentPage}
+                    onItemsPerPageChange={(newSize) => {
+                      setPrPageSize(newSize);
+                      setPrCurrentPage(1);
+                    }}
+                    itemsPerPageOptions={[5, 10, 20]}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* ─── Section 2: Work Orders & PR Gatekeeper Unlock ───────────────── */}
+      <Card>
+        <CardHeader className="border-b border-border/40 pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <CardTitle>2. Work orders and procurement hand-off</CardTitle>
+              <CardDescription>
+                Unlock a work order once its PR is approved, then move it through the shop.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline" className="tabular-nums">
+                {workOrders.length} work orders
+              </Badge>
+              {lockedWoCount > 0 && (
+                <Badge variant="warning-soft" className="tabular-nums">
+                  <Lock aria-hidden="true" /> {lockedWoCount} awaiting PR approval
+                </Badge>
+              )}
+            </div>
+          </div>
+        </CardHeader>
+
+        {/* Work order toolbar */}
+        <div className="p-4 bg-muted/20 border-b border-border/40 space-y-3">
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            <SearchField
+              id="wo-search"
+              label="Search work orders"
+              placeholder="Search work order #, vehicle plate, or repair description..."
+              value={woSearchQuery}
+              onChange={setWoSearchQuery}
+            />
+
+            <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
+              <Select
+                value={woStatusFilter}
+                onChange={(e) => setWoStatusFilter(e.target.value)}
+                aria-label="Filter by work order status"
+                className="h-9 text-sm sm:w-auto"
+              >
+                <option value="all">All gate states</option>
+                <option value="locked">Locked (needs PR approval)</option>
+                <option value="unlocked">Unlocked (PR approved)</option>
+                <option value="in_maintenance">In maintenance (in shop)</option>
+                <option value="completed">Work completed / operational</option>
+              </Select>
+
+              <Select
+                value={woSortBy}
+                onChange={(e) => setWoSortBy(e.target.value as 'number_asc' | 'plate_asc')}
+                aria-label="Sort work orders"
+                className="h-9 text-sm sm:w-auto"
+              >
+                <option value="number_asc">Sort: Work order #</option>
+                <option value="plate_asc">Sort: Vehicle plate (A–Z)</option>
+              </Select>
+
+              {hasWoActiveFilters && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleResetWoFilters}
+                  className="h-9 gap-1"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Reset
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+            Showing <strong className="text-foreground">{filteredWorkOrders.length}</strong> of{' '}
+            <strong className="text-foreground">{workOrders.length}</strong> work orders
+            {hasWoActiveFilters && (
+              <Badge variant="primary-soft" className="ml-2">
+                Filtered
+              </Badge>
+            )}
+          </p>
+        </div>
+
+        <CardContent className="pt-4">
+          {workOrders.length === 0 && isInitialLoading ? (
+            <ListSkeleton rows={3} label="Loading work orders…" />
+          ) : workOrders.length === 0 && loadStatus === 'error' ? (
+            <EmptyState
+              icon={CloudOff}
+              title="Work orders couldn't be loaded"
+              description="This list may not be empty. Try loading it again."
+              action={
+                onRetryLoad && (
+                  <Button variant="outline" size="sm" onClick={onRetryLoad}>
+                    Retry
+                  </Button>
+                )
+              }
+            />
+          ) : workOrders.length === 0 ? (
+            <EmptyState
+              icon={Wrench}
+              title="No maintenance work orders"
+              description="Repair work orders that need a PR will appear here."
+            />
+          ) : filteredWorkOrders.length === 0 ? (
+            <EmptyState
+              icon={SearchX}
+              title="No matching work orders"
+              description="No work orders matched your search or filters."
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetWoFilters}
+                  className="gap-1.5"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Clear filters
+                </Button>
+              }
+            />
+          ) : (
+            <>
+              {/* Desktop table */}
+              <div className="hidden md:block overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-left text-sm border-collapse">
+                  <thead className="bg-muted/50 border-b border-border">
+                    <tr>
+                      <th scope="col" className={TH}>
+                        Work order
+                      </th>
+                      <th scope="col" className={TH}>
+                        Vehicle
+                      </th>
+                      <th scope="col" className={TH}>
+                        Description
+                      </th>
+                      <th scope="col" className={TH}>
+                        Linked PR
+                      </th>
+                      <th scope="col" className={TH}>
+                        Gate
+                      </th>
+                      <th scope="col" className={cn(TH, 'text-right')}>
+                        Next step
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {paginatedWorkOrders.map((wo) => {
+                      const linkedPr = prs.find((p) => p.id === wo.linkedPrId);
+                      const isLocked = wo.procurementFulfillmentStatus === 'pending_pr_approval';
+                      return (
+                        <tr key={wo.id} className="hover:bg-muted/30 transition-colors">
+                          <td className="py-3 px-4 font-mono text-xs font-medium text-foreground whitespace-nowrap">
+                            {wo.workOrderNumber}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-foreground whitespace-nowrap">
+                            {wo.vehiclePlate || 'Fleet Unit'}
+                          </td>
+                          <td className="py-3 px-4 text-muted-foreground">{wo.description}</td>
+                          <td className="py-3 px-4 text-xs">
+                            <LinkedPrSummary linkedPr={linkedPr} />
+                          </td>
+                          <td className="py-3 px-4">
+                            <GateStatusBadge locked={isLocked} />
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <WorkOrderAction
+                              wo={wo}
+                              linkedPr={linkedPr}
+                              busy={busyIds.has(wo.id)}
+                              onUnlock={(pr) => setPendingDecision({ kind: 'unlock', wo, pr })}
+                              onStep={(step) =>
+                                setPendingDecision({ kind: 'fulfillment', wo, step })
+                              }
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile cards */}
+              <ul className="md:hidden space-y-3">
+                {paginatedWorkOrders.map((wo) => {
+                  const linkedPr = prs.find((p) => p.id === wo.linkedPrId);
+                  const isLocked = wo.procurementFulfillmentStatus === 'pending_pr_approval';
+                  return (
+                    <li
+                      key={wo.id}
+                      className="p-4 rounded-xl border border-border bg-card space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono font-semibold text-sm text-foreground">
+                            {wo.workOrderNumber}
+                          </p>
+                          <p className="text-xs text-muted-foreground font-semibold">
+                            {wo.vehiclePlate || 'Fleet Unit'}
+                          </p>
+                        </div>
+                        <GateStatusBadge locked={isLocked} />
+                      </div>
+
+                      <p className="text-sm text-foreground">{wo.description}</p>
+
+                      <div className="text-xs py-2 border-y border-border/50 flex flex-wrap justify-between items-center gap-2">
+                        <span className="text-muted-foreground">Linked PR</span>
+                        <LinkedPrSummary linkedPr={linkedPr} />
+                      </div>
+
+                      <WorkOrderAction
+                        wo={wo}
+                        linkedPr={linkedPr}
+                        busy={busyIds.has(wo.id)}
+                        fullWidth
+                        onUnlock={(pr) => setPendingDecision({ kind: 'unlock', wo, pr })}
+                        onStep={(step) => setPendingDecision({ kind: 'fulfillment', wo, step })}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {filteredWorkOrders.length > 0 && (
+                <div className="pt-3 border-t border-border/40 mt-3">
+                  <Pagination
+                    currentPage={woCurrentPage}
+                    totalItems={filteredWorkOrders.length}
+                    itemsPerPage={woPageSize}
+                    onPageChange={setWoCurrentPage}
+                    onItemsPerPageChange={(newSize) => {
+                      setWoPageSize(newSize);
+                      setWoCurrentPage(1);
+                    }}
+                    itemsPerPageOptions={[5, 10, 20]}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={pendingDecision !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDecision(null);
+        }}
+        onConfirm={confirmPendingDecision}
+        variant={pendingDecision?.kind === 'approve_pr' ? 'success' : 'primary'}
+        title={
+          pendingDecision?.kind === 'approve_pr'
+            ? `Approve ${pendingDecision.pr.prNumber}?`
+            : pendingDecision?.kind === 'unlock'
+              ? `Unlock ${pendingDecision.wo.workOrderNumber}?`
+              : pendingDecision?.kind === 'fulfillment'
+                ? FULFILLMENT_CONFIRM[pendingDecision.step].title
+                : ''
+        }
+        description={
+          pendingDecision?.kind === 'approve_pr'
+            ? `You are approving ${formatPeso(pendingDecision.pr.amount)} for ${pendingDecision.pr.department}: ${pendingDecision.pr.purpose}. This is recorded under your name.`
+            : pendingDecision?.kind === 'unlock'
+              ? `Repair work on ${pendingDecision.wo.vehiclePlate ?? 'this vehicle'} can start, funded by approved ${pendingDecision.pr.prNumber}.`
+              : pendingDecision?.kind === 'fulfillment'
+                ? FULFILLMENT_CONFIRM[pendingDecision.step].describe(
+                    pendingDecision.wo.vehiclePlate ?? pendingDecision.wo.workOrderNumber,
+                  )
+                : undefined
+        }
+        confirmText={
+          pendingDecision?.kind === 'approve_pr'
+            ? 'Approve spend'
+            : pendingDecision?.kind === 'unlock'
+              ? 'Unlock work order'
+              : pendingDecision?.kind === 'fulfillment'
+                ? FULFILLMENT_CONFIRM[pendingDecision.step].confirmText
+                : 'Confirm'
+        }
+      />
+    </div>
+  );
+}
+
+function ApproveSpendButton({
+  busy,
+  onClick,
+  className,
+}: {
+  busy: boolean;
+  onClick: () => void;
+  className?: string;
+}) {
+  return (
+    <Button size="sm" variant="success" className={cn('gap-1', className)} loading={busy} onClick={onClick}>
+      {!busy && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />} Approve Spend
+    </Button>
+  );
+}

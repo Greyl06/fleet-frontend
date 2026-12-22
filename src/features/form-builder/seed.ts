@@ -5,12 +5,18 @@ const returnedRequestorFieldAccess = Object.fromEntries(
   [
     'projectName',
     'department',
+    'purposeOfRequest',
+    'contactPerson',
+    'contactNumber',
     'departureDate',
+    'timeNeeded',
     'callTime',
     'vehicleType',
+    'vehicleQuantity',
     'allocationType',
     'assignedVehicleId',
     'truckerName',
+    'specialInstructions',
     'origin',
     'destination',
     'stops',
@@ -30,6 +36,43 @@ const returnedRequestorFieldAccess = Object.fromEntries(
   ].map((path) => [path, { department_requester: 'edit' }]),
 ) as NonNullable<FormWorkflow['stages'][number]['fieldPermissions']>;
 
+const FLEET_PLOTTING_FIELDS = [
+  'allocationType',
+  'assignedVehicleId',
+  'assignedDriverName',
+  'estimatedFuelBudget',
+  'estimatedMealBudget',
+  'estimatedAccommodationBudget',
+  'truckerName',
+  'vendorId',
+  'rateCardAmount',
+  'standardKm',
+  'overtimeRatePerHour',
+  'dispatchMode',
+] as const;
+
+const THREE_PL_FIELDS = [
+  'truckerName',
+  'vendorId',
+  'rateCardAmount',
+  'standardKm',
+  'overtimeRatePerHour',
+] as const;
+
+const DISPATCH_FIELDS = [
+  'assignedVehicleId',
+  'assignedDriverName',
+  'truckerName',
+  'dispatchMode',
+] as const;
+
+function fieldRoleMap(
+  fields: readonly string[],
+  roles: Record<string, 'edit' | 'read' | 'hidden'>,
+): NonNullable<FormWorkflow['stages'][number]['fieldPermissions']> {
+  return Object.fromEntries(fields.map((key) => [key, roles]));
+}
+
 const ENTITY_READ_ACCESS = {
   department_requester: 'read',
   procurement: 'read',
@@ -38,23 +81,23 @@ const ENTITY_READ_ACCESS = {
 function withEntityReadAccess(stages: FormWorkflow['stages']): FormWorkflow['stages'] {
   return stages.map((stage) => {
     const { entity, ...otherFieldPermissions } = stage.fieldPermissions ?? {};
-    return {
-      ...stage,
-      fieldPermissions: {
-        ...Object.fromEntries(
-          Object.keys(returnedRequestorFieldAccess).map((path) => [
-            path,
-            { department_requester: 'read' },
-          ]),
-        ),
-        ...otherFieldPermissions,
-        entity: { ...ENTITY_READ_ACCESS, ...entity },
-        endingKm: {
-          department_requester: 'hidden',
-          ...stage.fieldPermissions?.endingKm,
-        },
-      },
+    const merged: NonNullable<FormWorkflow['stages'][number]['fieldPermissions']> = {
+      ...Object.fromEntries(
+        Object.keys(returnedRequestorFieldAccess).map((path) => [
+          path,
+          { department_requester: 'read' as const },
+        ]),
+      ),
     };
+    for (const [key, access] of Object.entries(otherFieldPermissions)) {
+      merged[key] = { ...(merged[key] ?? {}), ...access };
+    }
+    merged.entity = { ...ENTITY_READ_ACCESS, ...entity };
+    merged.endingKm = {
+      department_requester: 'hidden',
+      ...stage.fieldPermissions?.endingKm,
+    };
+    return { ...stage, fieldPermissions: merged };
   });
 }
 
@@ -62,12 +105,48 @@ export const TSRF_WORKFLOW: FormWorkflow = {
   initialStage: 'submitted',
   stages: withEntityReadAccess([
     { id: 'draft', label: 'Draft', statusCategory: 'draft' },
-    { id: 'submitted', label: 'Submitted', statusCategory: 'in_review' },
-    { id: 'endorsement', label: 'Endorsement', statusCategory: 'in_review' },
-    { id: 'finance_verification', label: 'Finance Verification', statusCategory: 'in_review' },
-    { id: 'approval', label: 'Approval', statusCategory: 'approved' },
-    { id: 'dispatch_assignment', label: 'Dispatch Assignment', statusCategory: 'approved' },
-    { id: 'confirmed', label: 'Confirmed', statusCategory: 'approved' },
+    {
+      id: 'submitted',
+      label: 'BU Head Pre-Approval',
+      statusCategory: 'in_review',
+      approverScope: 'department_head',
+    },
+    {
+      id: 'fleet_pre_plotting',
+      label: 'Fleet Pre-Plotting',
+      statusCategory: 'in_review',
+      fieldPermissions: fieldRoleMap(FLEET_PLOTTING_FIELDS, {
+        fleet_team: 'edit',
+        admin: 'edit',
+      }),
+    },
+    {
+      id: 'procurement_confirmation',
+      label: 'Procurement 3PL Confirmation',
+      statusCategory: 'in_review',
+      fieldPermissions: fieldRoleMap(THREE_PL_FIELDS, {
+        procurement: 'edit',
+        fleet_team: 'edit',
+        admin: 'edit',
+      }),
+    },
+    { id: 'ce_approval', label: 'CE Approval', statusCategory: 'in_review' },
+    { id: 'cfo_approval', label: 'CFO Approval', statusCategory: 'in_review' },
+    {
+      id: 'fleet_acknowledgement',
+      label: 'Fleet Acknowledgement',
+      statusCategory: 'approved',
+    },
+    {
+      id: 'dispatch_assignment',
+      label: 'Plotting & Dispatch',
+      statusCategory: 'approved',
+      fieldPermissions: fieldRoleMap(DISPATCH_FIELDS, {
+        fleet_team: 'edit',
+        admin: 'edit',
+      }),
+    },
+    { id: 'confirmed', label: 'Confirmed for Dispatch', statusCategory: 'approved' },
     {
       id: 'in_progress',
       label: 'In Progress',
@@ -86,23 +165,6 @@ export const TSRF_WORKFLOW: FormWorkflow = {
   ]),
   transitions: [
     { from: 'draft', to: 'submitted', roles: ['department_requester', 'admin'] },
-    { from: 'submitted', to: 'endorsement', roles: ['approver', 'admin'] },
-    { from: 'submitted', to: 'returned', roles: ['approver', 'admin'], reasonRequired: true },
-    {
-      from: 'returned',
-      to: 'submitted',
-      roles: ['department_requester', 'admin'],
-      action: 'resubmitted',
-    },
-    { from: 'submitted', to: 'rejected', roles: ['approver', 'admin'], reasonRequired: true },
-    { from: 'endorsement', to: 'finance_verification', roles: ['finance', 'admin'] },
-    { from: 'endorsement', to: 'approval', roles: ['approver', 'admin'] },
-    { from: 'endorsement', to: 'returned', roles: ['approver', 'admin'], reasonRequired: true },
-    { from: 'finance_verification', to: 'approval', roles: ['finance', 'approver', 'admin'] },
-    { from: 'approval', to: 'dispatch_assignment', roles: ['approver', 'admin'] },
-    { from: 'dispatch_assignment', to: 'confirmed', roles: ['fleet_team', 'admin'] },
-    { from: 'confirmed', to: 'in_progress', roles: ['fleet_team', 'admin'] },
-    { from: 'in_progress', to: 'completed', roles: ['fleet_team', 'admin'] },
     {
       from: 'draft',
       to: 'cancelled',
@@ -111,10 +173,105 @@ export const TSRF_WORKFLOW: FormWorkflow = {
     },
     {
       from: 'submitted',
+      to: 'fleet_pre_plotting',
+      roles: ['approver', 'admin'],
+      action: 'bu_head_approved',
+    },
+    { from: 'submitted', to: 'returned', roles: ['approver', 'admin'], reasonRequired: true },
+    { from: 'submitted', to: 'rejected', roles: ['approver', 'admin'], reasonRequired: true },
+    {
+      from: 'submitted',
       to: 'cancelled',
       roles: ['department_requester', 'admin'],
       reasonRequired: true,
       action: 'cancelled',
+    },
+    {
+      from: 'fleet_pre_plotting',
+      to: 'ce_approval',
+      roles: ['fleet_team', 'admin'],
+      action: 'pre_plotted_asset',
+    },
+    {
+      from: 'fleet_pre_plotting',
+      to: 'procurement_confirmation',
+      roles: ['fleet_team', 'admin'],
+      action: 'routed_to_procurement',
+    },
+    {
+      from: 'fleet_pre_plotting',
+      to: 'returned',
+      roles: ['fleet_team', 'admin'],
+      reasonRequired: true,
+    },
+    {
+      from: 'procurement_confirmation',
+      to: 'ce_approval',
+      roles: ['procurement', 'admin'],
+      action: 'procurement_3pl_confirmed',
+    },
+    {
+      from: 'procurement_confirmation',
+      to: 'fleet_pre_plotting',
+      roles: ['procurement', 'admin'],
+      reasonRequired: true,
+    },
+    {
+      from: 'procurement_confirmation',
+      to: 'returned',
+      roles: ['procurement', 'admin'],
+      reasonRequired: true,
+    },
+    {
+      from: 'ce_approval',
+      to: 'cfo_approval',
+      roles: ['executive_approver', 'admin'],
+      action: 'ce_approved',
+    },
+    {
+      from: 'ce_approval',
+      to: 'returned',
+      roles: ['executive_approver', 'admin'],
+      reasonRequired: true,
+    },
+    {
+      from: 'ce_approval',
+      to: 'rejected',
+      roles: ['executive_approver', 'admin'],
+      reasonRequired: true,
+    },
+    {
+      from: 'cfo_approval',
+      to: 'fleet_acknowledgement',
+      roles: ['finance', 'admin'],
+      action: 'cfo_approved',
+    },
+    {
+      from: 'cfo_approval',
+      to: 'returned',
+      roles: ['finance', 'admin'],
+      reasonRequired: true,
+    },
+    {
+      from: 'cfo_approval',
+      to: 'rejected',
+      roles: ['finance', 'admin'],
+      reasonRequired: true,
+    },
+    {
+      from: 'fleet_acknowledgement',
+      to: 'dispatch_assignment',
+      roles: ['fleet_team', 'admin'],
+      action: 'fleet_acknowledged',
+    },
+    { from: 'dispatch_assignment', to: 'confirmed', roles: ['fleet_team', 'admin'] },
+    { from: 'confirmed', to: 'in_progress', roles: ['fleet_team', 'admin'] },
+    { from: 'in_progress', to: 'completed', roles: ['fleet_team', 'admin'] },
+    {
+      from: 'returned',
+      to: 'submitted',
+      roles: ['department_requester', 'admin'],
+      action: 'resubmitted',
     },
     {
       from: 'returned',
@@ -127,8 +284,7 @@ export const TSRF_WORKFLOW: FormWorkflow = {
   cutoff: {
     time: '16:00',
     timezone: 'Asia/Manila',
-    latePolicy: 'flag_and_exception_approval',
-    exceptionStage: 'endorsement',
+    latePolicy: 'flag',
   },
 };
 
@@ -317,6 +473,57 @@ export const TSRF_V1: FormDefinition = {
             },
           ],
         },
+        {
+          id: 'purpose-of-request',
+          key: 'purposeOfRequest',
+          type: 'text',
+          label: 'Purpose of Request',
+          section: 'trip-details',
+          required: false,
+          meta: { reportable: true, pii: false },
+        },
+        {
+          id: 'contact-person',
+          key: 'contactPerson',
+          type: 'text',
+          label: 'Contact Person',
+          section: 'trip-details',
+          required: false,
+        },
+        {
+          id: 'contact-number',
+          key: 'contactNumber',
+          type: 'text',
+          label: 'Contact Number',
+          section: 'trip-details',
+          required: false,
+        },
+        {
+          id: 'time-needed',
+          key: 'timeNeeded',
+          type: 'time',
+          label: 'Time Needed',
+          section: 'trip-details',
+          required: false,
+        },
+        {
+          id: 'vehicle-quantity',
+          key: 'vehicleQuantity',
+          type: 'number',
+          label: 'Quantity',
+          section: 'trip-details',
+          required: false,
+          defaultValue: 1,
+        },
+        {
+          id: 'special-instructions',
+          key: 'specialInstructions',
+          type: 'textarea',
+          label: 'Special Instructions',
+          section: 'trip-details',
+          required: false,
+          width: 'full',
+        },
       ],
     },
     {
@@ -492,6 +699,141 @@ export const TSRF_V1: FormDefinition = {
               label: 'Fragile',
               section: 'cargo-item',
             },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'fleet-plotting',
+      title: '5. Fleet Pre-Plotting & Dispatch Details',
+      step: 'Fleet Plotting',
+      description: 'Completed by Fleet Operations and Procurement during pre-plotting and dispatch.',
+      styleVariant: 'shaded',
+      badgeText: 'Filled by Fleet / Procurement',
+      fields: [
+        {
+          id: 'assigned-driver-name',
+          key: 'assignedDriverName',
+          type: 'text',
+          label: 'Assigned Driver Name',
+          section: 'fleet-plotting',
+          required: false,
+          rules: [
+            {
+              when: { field: 'allocationType', operator: 'eq', value: 'third_party_trucker' },
+              show: false,
+            },
+          ],
+        },
+        {
+          id: 'estimated-fuel-budget',
+          key: 'estimatedFuelBudget',
+          type: 'number',
+          label: 'Estimated Diesel / Gas Budget (PHP)',
+          section: 'fleet-plotting',
+          required: false,
+          rules: [
+            {
+              when: { field: 'allocationType', operator: 'eq', value: 'third_party_trucker' },
+              show: false,
+            },
+          ],
+        },
+        {
+          id: 'estimated-meal-budget',
+          key: 'estimatedMealBudget',
+          type: 'number',
+          label: 'Estimated Meal Budget (PHP)',
+          section: 'fleet-plotting',
+          required: false,
+          rules: [
+            {
+              when: { field: 'allocationType', operator: 'eq', value: 'third_party_trucker' },
+              show: false,
+            },
+          ],
+        },
+        {
+          id: 'estimated-accommodation-budget',
+          key: 'estimatedAccommodationBudget',
+          type: 'number',
+          label: 'Estimated Accommodation Budget (PHP)',
+          section: 'fleet-plotting',
+          required: false,
+          rules: [
+            {
+              when: { field: 'allocationType', operator: 'eq', value: 'third_party_trucker' },
+              show: false,
+            },
+          ],
+        },
+        {
+          id: 'vendor-id',
+          key: 'vendorId',
+          type: 'text',
+          label: 'Vendor ID (3PL / Rental)',
+          section: 'fleet-plotting',
+          required: false,
+          rules: [
+            {
+              when: { field: 'allocationType', operator: 'eq', value: 'fleet_asset' },
+              show: false,
+            },
+          ],
+        },
+        {
+          id: 'rate-card-amount',
+          key: 'rateCardAmount',
+          type: 'number',
+          label: 'Rate Card Amount (PHP)',
+          section: 'fleet-plotting',
+          required: false,
+          rules: [
+            {
+              when: { field: 'allocationType', operator: 'eq', value: 'fleet_asset' },
+              show: false,
+            },
+          ],
+        },
+        {
+          id: 'standard-km',
+          key: 'standardKm',
+          type: 'number',
+          label: 'Standard KM',
+          section: 'fleet-plotting',
+          required: false,
+          rules: [
+            {
+              when: { field: 'allocationType', operator: 'eq', value: 'fleet_asset' },
+              show: false,
+            },
+          ],
+        },
+        {
+          id: 'overtime-rate-per-hour',
+          key: 'overtimeRatePerHour',
+          type: 'number',
+          label: 'Overtime Rate per Hour (PHP)',
+          section: 'fleet-plotting',
+          required: false,
+          rules: [
+            {
+              when: { field: 'allocationType', operator: 'eq', value: 'fleet_asset' },
+              show: false,
+            },
+          ],
+        },
+        {
+          id: 'dispatch-mode',
+          key: 'dispatchMode',
+          type: 'select',
+          label: 'Dispatch Mode',
+          section: 'fleet-plotting',
+          required: false,
+          defaultValue: 'mmg_dispatch',
+          options: [
+            { value: 'mmg_dispatch', label: 'MMG Dispatch (Printed Ticket)' },
+            { value: 'outside_dispatch', label: 'Outside Dispatch (Soft Copy)' },
           ],
         },
       ],

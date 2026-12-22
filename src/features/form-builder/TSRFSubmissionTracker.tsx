@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Plus,
@@ -26,6 +26,20 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { PageHeader } from '@/components/ui/page-header';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Skeleton } from '@/components/ui/skeleton';
+import { SegmentedControl } from '@/components/ui/tabs';
+import {
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import { TONE_SOFT, TONE_TEXT, type Tone } from '@/lib/tones';
+import { cn } from '@/lib/utils';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useToast } from '@/components/ui/toast';
@@ -116,6 +130,8 @@ export function TSRFSubmissionTracker({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  // Summary cards show skeletons only until the first response; later reloads keep the numbers.
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
   const handleSetActiveVersion = async (targetId: string, versionNumber: number) => {
     setActivatingVersionId(targetId);
@@ -150,6 +166,32 @@ export function TSRFSubmissionTracker({
   const [versions, setVersions] = useState<
     Array<{ id: string; version: number; versionName: string | null; status: string }>
   >([]);
+  const [legacyRows, setLegacyRows] = useState<
+    Array<{
+      id: string;
+      requestNumber: string;
+      department: string;
+      projectName: string;
+      departureDate: string;
+      approvalStatus: string;
+      tripStatus: string;
+    }>
+  >([]);
+  const [showLegacyArchive, setShowLegacyArchive] = useState(false);
+
+  useEffect(() => {
+    if (formKey !== 'tsrf') return;
+    let active = true;
+    void apiFetch('/api/tsrf')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((rows) => {
+        if (active && Array.isArray(rows)) setLegacyRows(rows);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [formKey]);
   const [formName, setFormName] = useState(formKey);
   const [summary, setSummary] = useState({
     total: 0,
@@ -258,7 +300,10 @@ export function TSRFSubmissionTracker({
         }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setHasLoadedOnce(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -284,146 +329,125 @@ export function TSRFSubmissionTracker({
     setSearchParams({});
   };
 
+  const isReturnedForRequester = (submission: SubmissionRow) =>
+    currentUser?.role === 'department_requester' && submission.status.toLowerCase() === 'returned';
+  const describeRow = (submission: SubmissionRow) => {
+    const restricted =
+      submission.visibility === 'restricted' || submission.visibility === 'partially_restricted';
+    const dept =
+      formKey === 'tsrf'
+        ? String(
+            submission.labelSnapshots?.department?.label ??
+              submission.data.department ??
+              (restricted ? 'Restricted at this stage' : '—'),
+          )
+        : (submission.formName ?? formName);
+    const proj =
+      formKey === 'tsrf'
+        ? String(submission.data.projectName ?? (restricted ? 'Restricted at this stage' : '—'))
+        : `v${submission.version} ${submission.versionName ?? ''}`;
+    return { restricted, dept, proj, dateObj: new Date(submission.createdAt) };
+  };
+  const openSubmission = (submission: SubmissionRow) =>
+    navigate(
+      isReturnedForRequester(submission)
+        ? `${detailUrl(submission.id)}&edit=true`
+        : detailUrl(submission.id),
+    );
+  const showStatsSkeleton = loading && !hasLoadedOnce;
+
   return (
     <div className="space-y-6">
-      {/* ─── Single Unified Top Header ─── */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border/50 pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Truck className="h-4 w-4" />
-            </span>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              {formKey === 'tsrf' ? 'TSRF Logistics Intake & Dispatch' : `${formName} Requests`}
-            </h1>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Manage Transportation Service Request Forms, track dispatch queues, and monitor SLA
-            compliance.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="gap-2 shadow-xs text-xs"
-            disabled={loading}
-            onClick={() => setReloadToken((c) => c + 1)}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-
-          {onNewRequest && (
+      <PageHeader
+        icon={Truck}
+        title={formKey === 'tsrf' ? 'TSRF Logistics Intake & Dispatch' : `${formName} Requests`}
+        description="Manage Transportation Service Request Forms, track dispatch queues, and monitor SLA compliance."
+        actions={
+          <>
+            {formKey === 'tsrf' && legacyRows.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-2 text-xs"
+                onClick={() => setShowLegacyArchive(true)}
+              >
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                Legacy Archive ({legacyRows.length})
+              </Button>
+            )}
             <Button
               type="button"
+              variant="outline"
               size="sm"
-              className="gap-2 shadow-sm font-medium text-xs"
-              onClick={onNewRequest}
+              className="gap-2 text-xs"
+              disabled={loading}
+              onClick={() => setReloadToken((c) => c + 1)}
             >
-              <Plus className="h-4 w-4" />
-              Create Request
+              <RefreshCw
+                className={cn('h-3.5 w-3.5', loading && 'animate-spin')}
+                aria-hidden="true"
+              />
+              Refresh
             </Button>
-          )}
-        </div>
-      </div>
+            {onNewRequest && (
+              <Button type="button" size="sm" className="gap-2 text-xs" onClick={onNewRequest}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Create Request
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* ─── KPI Metric Cards Bar ─── */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {/* Total Requests */}
-        <Card className="border-border/70 shadow-xs">
-          <CardContent className="flex items-center justify-between p-4">
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Total Requests
-              </p>
-              <p className="text-2xl font-bold tracking-tight text-foreground">
-                {stats.totalCount}
-              </p>
-              <p className="text-[10px] text-muted-foreground">Registered TSRF entries</p>
-            </div>
-            <div className="rounded-xl bg-primary/10 p-2.5 text-primary">
-              <FileText className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Pending Approval */}
-        <Card className="border-amber-500/20 bg-amber-500/5 shadow-xs">
-          <CardContent className="flex items-center justify-between p-4">
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-amber-800 dark:text-amber-400">
-                Pending Approval
-              </p>
-              <p className="text-2xl font-bold tracking-tight text-foreground">{stats.pending}</p>
-              <p className="text-[10px] text-muted-foreground">Awaiting gating/officer</p>
-            </div>
-            <div className="rounded-xl bg-amber-500/15 p-2.5 text-amber-800 dark:text-amber-400">
-              <Clock className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Dispatched & Approved */}
-        <Card className="border-emerald-500/20 bg-emerald-500/5 shadow-xs">
-          <CardContent className="flex items-center justify-between p-4">
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                Dispatched / Fulfilled
-              </p>
-              <p className="text-2xl font-bold tracking-tight text-foreground">
-                {stats.approved + stats.dispatched}
-              </p>
-              <p className="text-[10px] text-muted-foreground">Cleared for transit</p>
-            </div>
-            <div className="rounded-xl bg-emerald-500/15 p-2.5 text-emerald-700 dark:text-emerald-400">
-              <CheckCircle2 className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Rejected / Closed */}
-        <Card className="border-rose-500/20 bg-rose-500/5 shadow-xs">
-          <CardContent className="flex items-center justify-between p-4">
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-rose-600 dark:text-rose-400">
-                Rejected / Closed
-              </p>
-              <p className="text-2xl font-bold tracking-tight text-foreground">{stats.rejected}</p>
-              <p className="text-[10px] text-muted-foreground">
-                {stats.returned > 0
-                  ? `${stats.returned} returned for revision`
-                  : 'Declined requests'}
-              </p>
-            </div>
-            <div className="rounded-xl bg-rose-500/15 p-2.5 text-rose-600 dark:text-rose-400">
-              <XCircle className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* SLA Compliance */}
-        <Card className="border-blue-500/20 bg-blue-500/5 shadow-xs">
-          <CardContent className="flex items-center justify-between p-4">
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                SLA Compliance
-              </p>
-              <p className="text-2xl font-bold tracking-tight text-foreground">
-                {stats.onTimePct}%
-              </p>
-              <p className="text-[10px] text-muted-foreground">
-                {stats.late > 0 ? `${stats.late} flagged late intake` : '100% On-time intake'}
-              </p>
-            </div>
-            <div className="rounded-xl bg-blue-500/15 p-2.5 text-blue-600 dark:text-blue-400">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <section
+        aria-label="Request summary"
+        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
+      >
+        <TrackerStat
+          label="Total Requests"
+          value={stats.totalCount}
+          hint="Registered TSRF entries"
+          icon={FileText}
+          tone="primary"
+          loading={showStatsSkeleton}
+        />
+        <TrackerStat
+          label="Pending Approval"
+          value={stats.pending}
+          hint="Awaiting gating/officer"
+          icon={Clock}
+          tone="warning"
+          loading={showStatsSkeleton}
+        />
+        <TrackerStat
+          label="Dispatched / Fulfilled"
+          value={stats.approved + stats.dispatched}
+          hint="Cleared for transit"
+          icon={CheckCircle2}
+          tone="success"
+          loading={showStatsSkeleton}
+        />
+        <TrackerStat
+          label="Rejected / Closed"
+          value={stats.rejected}
+          hint={
+            stats.returned > 0 ? `${stats.returned} returned for revision` : 'Declined requests'
+          }
+          icon={XCircle}
+          tone="danger"
+          loading={showStatsSkeleton}
+        />
+        <TrackerStat
+          label="SLA Compliance"
+          value={`${stats.onTimePct}%`}
+          hint={stats.late > 0 ? `${stats.late} flagged late intake` : '100% On-time intake'}
+          icon={ShieldCheck}
+          tone="info"
+          loading={showStatsSkeleton}
+        />
+      </section>
 
       {/* ─── Search, Filtering & Quick Pills Toolbar ─── */}
       <Card className="border-border/70 shadow-xs">
@@ -431,39 +455,44 @@ export function TSRFSubmissionTracker({
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             {/* Search Box */}
             <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search
+                className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
               <Input
-                type="text"
+                type="search"
                 placeholder="Search by reference, requester or department…"
                 aria-label="Search requests by reference, requester or department"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                className="h-9 pl-9 text-xs"
+                className="h-9 pl-9 pr-9 text-xs"
               />
               {searchInput && (
                 <button
                   type="button"
                   aria-label="Clear search"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                  className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>
 
             {/* Dropdown Filters */}
             <div className="flex flex-wrap items-center gap-2">
-              {/* Department Filter */}
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-muted-foreground font-medium whitespace-nowrap">
-                  Version:
-                </span>
-                <select
-                  aria-label="Form version"
+                <label
+                  htmlFor="tracker-version-filter"
+                  className="text-xs text-muted-foreground font-medium whitespace-nowrap"
+                >
+                  Version
+                </label>
+                <Select
+                  id="tracker-version-filter"
                   value={versionFilter}
                   onChange={(e) => updateFilter('formVersionId', e.target.value)}
-                  className="h-9 rounded-md border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  className="h-9 w-auto text-xs"
                 >
                   <option value="">All Versions</option>
                   {versions.map((version) => (
@@ -472,7 +501,7 @@ export function TSRFSubmissionTracker({
                       {version.versionName ? ` - ${version.versionName}` : ''} ({version.status})
                     </option>
                   ))}
-                </select>
+                </Select>
                 {(() => {
                   const selectedVer = versions.find((v) => v.id === versionFilter);
                   if (!selectedVer || selectedVer.status === 'published') return null;
@@ -484,34 +513,38 @@ export function TSRFSubmissionTracker({
                       onClick={() =>
                         void handleSetActiveVersion(selectedVer.id, selectedVer.version)
                       }
-                      disabled={activatingVersionId === selectedVer.id}
-                      className="h-9 gap-1.5 px-2.5 text-xs font-semibold text-emerald-700 border-emerald-600/40 bg-emerald-50/60 hover:bg-emerald-100 hover:text-emerald-800 dark:text-emerald-400 dark:border-emerald-500/40 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/40 shadow-xs"
+                      loading={activatingVersionId === selectedVer.id}
+                      className="h-9 gap-1.5 px-2.5 text-xs font-semibold text-success border-success/40 hover:bg-success/10 hover:text-success"
                       title={`Set v${selectedVer.version} as the active live published template`}
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                      {activatingVersionId !== selectedVer.id && (
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
                       Set as Active
                     </Button>
                   );
                 })()}
               </div>
 
-              {/* SLA Filter */}
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-muted-foreground font-medium whitespace-nowrap">
-                  SLA:
-                </span>
-                <select
+                <label
+                  htmlFor="tracker-sla-filter"
+                  className="text-xs text-muted-foreground font-medium whitespace-nowrap"
+                >
+                  SLA
+                </label>
+                <Select
+                  id="tracker-sla-filter"
                   value={slaFilter}
                   onChange={(e) => setSlaFilter(e.target.value as 'all' | 'on_time' | 'late')}
-                  className="h-9 rounded-md border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  className="h-9 w-auto text-xs"
                 >
                   <option value="all">All Intakes</option>
                   <option value="on_time">On Time Only</option>
                   <option value="late">Late Intake Only</option>
-                </select>
+                </Select>
               </div>
 
-              {/* Reset Filters */}
               {isFiltered && (
                 <Button
                   variant="ghost"
@@ -519,617 +552,559 @@ export function TSRFSubmissionTracker({
                   onClick={resetFilters}
                   className="h-9 gap-1 text-xs text-muted-foreground hover:text-foreground"
                 >
-                  <X className="h-3 w-3" /> Reset
+                  <X className="h-3.5 w-3.5" aria-hidden="true" /> Reset
                 </Button>
               )}
             </div>
           </div>
 
           {/* Status Filter Chips */}
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/40 text-xs">
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-border/40 text-xs">
             <button
               type="button"
               aria-pressed={assignedFilter === 'me'}
               onClick={() => updateFilter('assigned', assignedFilter === 'me' ? '' : 'me')}
-              className={`mr-2 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+              className={cn(
+                'inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 assignedFilter === 'me'
                   ? 'border-primary bg-primary text-primary-foreground shadow-xs'
-                  : 'border-primary/40 bg-primary/5 text-primary hover:bg-primary/10'
-              }`}
+                  : 'border-primary/40 bg-primary/5 text-primary hover:bg-primary/10',
+              )}
             >
               <span>Awaiting my action</span>
               {summary.awaitingMe !== undefined && (
                 <span
-                  className={`rounded-full px-1.5 text-[10px] ${
+                  className={cn(
+                    'rounded-full px-1.5 text-xs tabular-nums',
                     assignedFilter === 'me'
                       ? 'bg-primary-foreground/20 text-primary-foreground'
-                      : 'bg-background text-primary'
-                  }`}
+                      : 'bg-background text-primary',
+                  )}
                 >
                   {summary.awaitingMe}
                 </span>
               )}
             </button>
-            <span className="text-[11px] text-muted-foreground font-medium mr-1">Status:</span>
-            {(
-              [
-                { id: 'all', label: 'All', count: stats.totalCount },
-                { id: 'pending', label: 'Pending', count: stats.pending },
-                { id: 'returned', label: 'Returned', count: stats.returned },
-                { id: 'approved', label: 'Approved', count: stats.approved },
-                { id: 'dispatched', label: 'Dispatched', count: stats.dispatched },
-                { id: 'rejected', label: 'Rejected', count: stats.rejected },
-                { id: 'late', label: 'Late SLA', count: stats.late },
-              ] as const
-            ).map((tab) => {
-              const isActive = statusFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
-                    isActive
-                      ? 'bg-primary text-primary-foreground shadow-xs'
-                      : 'bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                      isActive
-                        ? 'bg-primary-foreground/20 text-primary-foreground'
-                        : 'bg-background text-muted-foreground'
-                    }`}
-                  >
-                    {tab.count}
-                  </span>
-                </button>
-              );
-            })}
+            <SegmentedControl
+              label="Filter by status"
+              size="sm"
+              value={statusFilter}
+              onValueChange={setStatusFilter}
+              options={[
+                { value: 'all', label: 'All', count: stats.totalCount },
+                { value: 'pending', label: 'Pending', count: stats.pending },
+                { value: 'returned', label: 'Returned', count: stats.returned },
+                { value: 'approved', label: 'Approved', count: stats.approved },
+                { value: 'dispatched', label: 'Dispatched', count: stats.dispatched },
+                { value: 'rejected', label: 'Rejected', count: stats.rejected },
+                { value: 'late', label: 'Late SLA', count: stats.late },
+              ]}
+            />
           </div>
         </CardContent>
       </Card>
 
-      {/* ─── Data Registry Table (Stage hidden, Department prominent) ─── */}
+      {/* ─── Data Registry (table on desktop, cards on phones) ─── */}
       <Card className="overflow-hidden border-border/70 shadow-xs">
-        {/* Desktop Table View (Hidden on mobile < 768px) */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full min-w-[920px] text-left text-xs">
-            <thead className="border-b border-border bg-muted/40 font-semibold uppercase tracking-wider text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Request Reference</th>
-                <th className="px-4 py-3">{formKey === 'tsrf' ? 'Department' : 'Form'}</th>
-                <th className="px-4 py-3">
-                  {formKey === 'tsrf' ? 'Project / Purpose' : 'Release'}
-                </th>
-                <th className="px-4 py-3">Submission Date</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Assignment</th>
-                <th className="px-4 py-3">SLA Intake</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {loading ? (
-                Array.from({ length: 5 }).map((_, idx) => (
-                  <tr key={idx} className="animate-pulse">
-                    <td className="px-4 py-4">
-                      <div className="h-4 w-28 rounded bg-muted"></div>
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-4 w-24 rounded bg-muted"></div>
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-3 w-32 rounded bg-muted"></div>
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-3 w-24 rounded bg-muted"></div>
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-5 w-16 rounded-full bg-muted"></div>
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-3 w-28 rounded bg-muted"></div>
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-4 w-14 rounded bg-muted"></div>
-                    </td>
-                    <td className="px-4 py-4 text-right">
-                      <div className="ml-auto h-7 w-16 rounded bg-muted"></div>
-                    </td>
-                  </tr>
-                ))
-              ) : error ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center">
-                    <div
-                      role="alert"
-                      className="mx-auto flex max-w-sm flex-col items-center justify-center space-y-2"
-                    >
-                      <div className="rounded-full bg-destructive/10 p-3 text-destructive">
-                        <AlertTriangle className="h-6 w-6" />
-                      </div>
-                      <p className="text-sm font-semibold text-foreground">
-                        Requests couldn&apos;t be loaded
-                      </p>
-                      <p className="text-xs text-muted-foreground">{error}</p>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-2 text-xs gap-1.5"
-                        onClick={() => setReloadToken((c) => c + 1)}
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        Retry
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ) : paginatedSubmissions.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center">
-                    <div className="mx-auto flex max-w-sm flex-col items-center justify-center space-y-2">
-                      <div className="rounded-full bg-muted p-3 text-muted-foreground">
-                        <FileText className="h-6 w-6" />
-                      </div>
-                      <p className="text-sm font-semibold text-foreground">
-                        No TSRF requests found
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {isFiltered
-                          ? 'No records match your search query or filters.'
-                          : 'No transportation service request forms have been submitted yet.'}
-                      </p>
-                      {isFiltered ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="mt-2 text-xs"
-                          onClick={resetFilters}
-                        >
-                          Clear All Filters
-                        </Button>
-                      ) : onNewRequest ? (
-                        <Button size="sm" className="mt-2 text-xs gap-1.5" onClick={onNewRequest}>
-                          <Plus className="h-3.5 w-3.5" />
-                          Submit First Request
-                        </Button>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                paginatedSubmissions.map((submission) => {
-                  const dateObj = new Date(submission.createdAt);
-                  const restricted =
-                    submission.visibility === 'restricted' ||
-                    submission.visibility === 'partially_restricted';
-                  const dept =
-                    formKey === 'tsrf'
-                      ? String(
-                          submission.labelSnapshots?.department?.label ??
-                            submission.data.department ??
-                            (restricted ? 'Restricted at this stage' : '—'),
-                        )
-                      : (submission.formName ?? formName);
-                  const proj =
-                    formKey === 'tsrf'
-                      ? String(
-                          submission.data.projectName ??
-                            (restricted ? 'Restricted at this stage' : '—'),
-                        )
-                      : `v${submission.version} ${submission.versionName ?? ''}`;
-
-                  return (
-                    <tr
-                      key={submission.id}
-                      onClick={() => navigate(detailUrl(submission.id))}
-                      className="cursor-pointer transition-colors hover:bg-muted/40 group"
-                    >
-                      {/* TSRF Reference */}
-                      <td className="px-4 py-3.5 font-semibold text-foreground">
-                        <span className="font-mono text-primary font-bold group-hover:underline">
-                          {submission.submissionNumber}
-                        </span>
-                        <div className="mt-1 text-[10px] text-muted-foreground font-normal">
-                          {formName} · v{submission.version} {submission.versionName ?? ''} (
-                          {submission.versionStatus})
-                        </div>
-                      </td>
-
-                      {/* Explicit Department Column */}
-                      <td className="px-4 py-3.5 font-medium text-foreground">
-                        <div className="flex items-center gap-1.5">
-                          <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
-                          <span className="truncate max-w-[160px] font-semibold">{dept}</span>
-                        </div>
-                      </td>
-
-                      {/* Project / Purpose */}
-                      <td className="px-4 py-3.5 text-muted-foreground">
-                        <span className="truncate max-w-[200px] block" title={proj}>
-                          {proj ||
-                            (submission.visibility === 'restricted' ||
-                            submission.visibility === 'partially_restricted'
-                              ? 'Restricted at this stage'
-                              : '—')}
-                        </span>
-                      </td>
-
-                      {/* Submission Date */}
-                      <td className="px-4 py-3.5 text-muted-foreground whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <Calendar className="h-3.5 w-3.5 text-muted-foreground/70" />
-                          <span>{dateObj.toLocaleDateString()}</span>
-                          <span className="text-[10px] text-muted-foreground/60">
-                            {dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Status */}
-                      <td className="px-4 py-3.5">
-                        <Badge
-                          variant="outline"
-                          className={`font-medium capitalize ${getStatusBadgeStyle(submission.status)}`}
-                        >
-                          {displayStatus(submission.status)}
-                        </Badge>
-                      </td>
-
-                      {/* Assignment */}
-                      <td className="px-4 py-3.5 text-muted-foreground">
-                        <div className="flex items-center gap-1.5">
-                          <User className="h-3.5 w-3.5 text-muted-foreground/70" />
-                          <span className="max-w-[180px] truncate">
-                            {displayResponsibility(submission)}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Intake SLA */}
-                      <td className="px-4 py-3.5">
-                        {submission.isLate ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive">
-                            <AlertTriangle className="h-3 w-3" />
-                            Late
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                            <CheckCircle2 className="h-3 w-3" />
-                            On Time
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Action Button: Routes directly to dedicated page */}
-                      <td className="px-4 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
-                        <Button
-                          type="button"
-                          variant={
-                            currentUser?.role === 'department_requester' &&
-                            submission.status.toLowerCase() === 'returned'
-                              ? 'default'
-                              : 'outline'
-                          }
-                          size="sm"
-                          className={`h-8 gap-1.5 px-3 text-xs font-semibold shadow-2xs transition ${
-                            currentUser?.role === 'department_requester' &&
-                            submission.status.toLowerCase() === 'returned'
-                              ? 'bg-amber-600 hover:bg-amber-700 text-white border-amber-600'
-                              : 'border-border/70 text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary'
-                          }`}
-                          onClick={() =>
-                            navigate(
-                              currentUser?.role === 'department_requester' &&
-                                submission.status.toLowerCase() === 'returned'
-                                ? `${detailUrl(submission.id)}&edit=true`
-                                : detailUrl(submission.id),
-                            )
-                          }
-                        >
-                          {currentUser?.role === 'department_requester' &&
-                          submission.status.toLowerCase() === 'returned' ? (
-                            <>
-                              <Pencil className="h-3 w-3" />
-                              <span>Edit &amp; Resubmit</span>
-                            </>
-                          ) : (
-                            <>
-                              <span>View Details</span>
-                              <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
-                            </>
-                          )}
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Mobile Card List View (Visible only on mobile screens < 768px) */}
-        <div className="md:hidden">
-          {loading ? (
-            <div className="divide-y divide-border/60">
-              {Array.from({ length: 4 }).map((_, idx) => (
-                <div key={idx} className="p-4 space-y-3 animate-pulse">
-                  <div className="flex items-center justify-between">
-                    <div className="h-4 w-28 rounded bg-muted"></div>
-                    <div className="h-5 w-16 rounded-full bg-muted"></div>
-                  </div>
-                  <div className="h-4 w-36 rounded bg-muted"></div>
-                  <div className="h-3 w-48 rounded bg-muted/60"></div>
-                </div>
-              ))}
-            </div>
-          ) : error ? (
-            <div className="px-4 py-12 text-center">
-              <div
-                role="alert"
-                className="mx-auto flex max-w-sm flex-col items-center justify-center space-y-2"
-              >
-                <div className="rounded-full bg-destructive/10 p-3 text-destructive">
-                  <AlertTriangle className="h-6 w-6" />
-                </div>
-                <p className="text-sm font-semibold text-foreground">
-                  Requests couldn&apos;t be loaded
-                </p>
-                <p className="text-xs text-muted-foreground">{error}</p>
+        {error ? (
+          <div className="p-4">
+            <EmptyState
+              tone="error"
+              icon={AlertTriangle}
+              title="Requests couldn't be loaded"
+              description={error}
+              action={
                 <Button
                   variant="outline"
                   size="sm"
-                  className="mt-2 text-xs gap-1.5"
+                  className="text-xs gap-1.5"
                   onClick={() => setReloadToken((c) => c + 1)}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   Retry
                 </Button>
-              </div>
-            </div>
-          ) : paginatedSubmissions.length === 0 ? (
-            <div className="px-4 py-12 text-center">
-              <div className="mx-auto flex max-w-sm flex-col items-center justify-center space-y-2">
-                <div className="rounded-full bg-muted p-3 text-muted-foreground">
-                  <FileText className="h-6 w-6" />
-                </div>
-                <p className="text-sm font-semibold text-foreground">No TSRF requests found</p>
-                <p className="text-xs text-muted-foreground">
-                  {isFiltered
-                    ? 'No records match your search query or filters.'
-                    : 'No transportation service request forms have been submitted yet.'}
-                </p>
-                {isFiltered ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mt-2 text-xs"
-                    onClick={resetFilters}
-                  >
+              }
+            />
+          </div>
+        ) : !loading && paginatedSubmissions.length === 0 ? (
+          <div className="p-4">
+            <EmptyState
+              icon={FileText}
+              title={isFiltered ? 'No requests match these filters' : 'No TSRF requests yet'}
+              description={
+                isFiltered
+                  ? 'No records match your search query or filters.'
+                  : 'No transportation service request forms have been submitted yet.'
+              }
+              action={
+                isFiltered ? (
+                  <Button variant="outline" size="sm" className="text-xs" onClick={resetFilters}>
                     Clear All Filters
                   </Button>
                 ) : onNewRequest ? (
-                  <Button size="sm" className="mt-2 text-xs gap-1.5" onClick={onNewRequest}>
-                    <Plus className="h-3.5 w-3.5" />
+                  <Button size="sm" className="text-xs gap-1.5" onClick={onNewRequest}>
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     Submit First Request
                   </Button>
-                ) : null}
-              </div>
-            </div>
-          ) : (
-            <div className="divide-y divide-border/60">
-              {paginatedSubmissions.map((submission) => {
-                const dateObj = new Date(submission.createdAt);
-                const restricted =
-                  submission.visibility === 'restricted' ||
-                  submission.visibility === 'partially_restricted';
-                const dept =
-                  formKey === 'tsrf'
-                    ? String(
-                        submission.labelSnapshots?.department?.label ??
-                          submission.data.department ??
-                          (restricted ? 'Restricted at this stage' : '—'),
-                      )
-                    : (submission.formName ?? formName);
-                const proj =
-                  formKey === 'tsrf'
-                    ? String(
-                        submission.data.projectName ??
-                          (restricted ? 'Restricted at this stage' : '—'),
-                      )
-                    : `v${submission.version} ${submission.versionName ?? ''}`;
+                ) : undefined
+              }
+            />
+          </div>
+        ) : (
+          <>
+            {loading && (
+              <span className="sr-only" role="status">
+                Loading requests…
+              </span>
+            )}
+            {/* Desktop Table View (Hidden on mobile < 768px) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[920px] text-left text-xs">
+                <thead className="border-b border-border bg-muted/40 font-medium text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="px-4 py-3">
+                      Request Reference
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      {formKey === 'tsrf' ? 'Department' : 'Form'}
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      {formKey === 'tsrf' ? 'Project / Purpose' : 'Release'}
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Submission Date
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Status
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Assignment
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      SLA Intake
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {loading
+                    ? Array.from({ length: 5 }).map((_, idx) => (
+                        <tr key={idx} aria-hidden="true">
+                          {['w-28', 'w-24', 'w-32', 'w-24', 'w-16', 'w-28', 'w-14'].map((w, i) => (
+                            <td key={i} className="px-4 py-4">
+                              <Skeleton className={cn('h-4', w)} />
+                            </td>
+                          ))}
+                          <td className="px-4 py-4 text-right">
+                            <Skeleton className="ml-auto h-8 w-16" />
+                          </td>
+                        </tr>
+                      ))
+                    : paginatedSubmissions.map((submission) => {
+                        const { restricted, dept, proj, dateObj } = describeRow(submission);
+                        const returned = isReturnedForRequester(submission);
+                        return (
+                          <tr
+                            key={submission.id}
+                            onClick={() => navigate(detailUrl(submission.id))}
+                            className="cursor-pointer transition-colors hover:bg-muted/40 group"
+                          >
+                            <td className="px-4 py-3.5 font-semibold text-foreground">
+                              <span className="font-mono text-primary font-bold group-hover:underline">
+                                {submission.submissionNumber}
+                              </span>
+                              <div className="mt-1 text-xs text-muted-foreground font-normal">
+                                {formName} · v{submission.version} {submission.versionName ?? ''} (
+                                {submission.versionStatus})
+                              </div>
+                            </td>
 
-                return (
-                  <div
-                    key={`m-${submission.id}`}
-                    onClick={() => navigate(detailUrl(submission.id))}
-                    className="p-4 space-y-3 cursor-pointer transition-colors hover:bg-muted/30"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="font-mono text-primary font-bold text-sm tracking-tight hover:underline">
-                          {submission.submissionNumber}
-                        </span>
-                        <div className="flex items-center gap-1.5 mt-0.5 text-xs text-foreground font-semibold">
-                          <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
-                          <span className="truncate max-w-[200px]">{dept}</span>
-                        </div>
+                            <td className="px-4 py-3.5 font-medium text-foreground">
+                              <div className="flex items-center gap-1.5">
+                                <Building2
+                                  className="h-3.5 w-3.5 text-primary shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span className="truncate max-w-[160px] font-semibold">{dept}</span>
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-3.5 text-muted-foreground">
+                              <span className="truncate max-w-[200px] block" title={proj}>
+                                {proj || (restricted ? 'Restricted at this stage' : '—')}
+                              </span>
+                            </td>
+
+                            <td className="px-4 py-3.5 text-muted-foreground whitespace-nowrap tabular-nums">
+                              <div className="flex items-center gap-1.5">
+                                <Calendar
+                                  className="h-3.5 w-3.5 text-muted-foreground/70"
+                                  aria-hidden="true"
+                                />
+                                <span>{dateObj.toLocaleDateString()}</span>
+                                <span className="text-xs text-muted-foreground">
+                                  {dateObj.toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-3.5">
+                              <Badge
+                                variant="outline"
+                                className={`font-medium capitalize ${getStatusBadgeStyle(submission.status)}`}
+                              >
+                                {displayStatus(submission.status)}
+                              </Badge>
+                            </td>
+
+                            <td className="px-4 py-3.5 text-muted-foreground">
+                              <div className="flex items-center gap-1.5">
+                                <User
+                                  className="h-3.5 w-3.5 text-muted-foreground/70"
+                                  aria-hidden="true"
+                                />
+                                <span className="max-w-[180px] truncate">
+                                  {displayResponsibility(submission)}
+                                </span>
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-3.5">
+                              <SlaChip late={submission.isLate} />
+                            </td>
+
+                            <td
+                              className="px-4 py-3.5 text-right"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <Button
+                                type="button"
+                                variant={returned ? 'warning' : 'outline'}
+                                size="sm"
+                                className="h-8 gap-1.5 px-3 text-xs font-semibold"
+                                onClick={() => openSubmission(submission)}
+                                aria-label={`${returned ? 'Edit and resubmit' : 'View details for'} ${submission.submissionNumber}`}
+                              >
+                                {returned ? (
+                                  <>
+                                    <Pencil className="h-3 w-3" aria-hidden="true" />
+                                    <span>Edit &amp; Resubmit</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span>View Details</span>
+                                    <ArrowRight
+                                      className="h-3 w-3 transition-transform group-hover:translate-x-0.5"
+                                      aria-hidden="true"
+                                    />
+                                  </>
+                                )}
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Card List View (Visible only on mobile screens < 768px) */}
+            <div className="md:hidden">
+              {loading ? (
+                <div className="divide-y divide-border/60" aria-hidden="true">
+                  {Array.from({ length: 4 }).map((_, idx) => (
+                    <div key={idx} className="p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <Skeleton className="h-4 w-28" />
+                        <Skeleton className="h-5 w-16 rounded-full" />
                       </div>
-                      <Badge
-                        variant="outline"
-                        className={`font-medium capitalize text-[11px] shrink-0 ${getStatusBadgeStyle(submission.status)}`}
+                      <Skeleton className="h-4 w-36" />
+                      <Skeleton className="h-3 w-48" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <ul className="divide-y divide-border/60">
+                  {paginatedSubmissions.map((submission) => {
+                    const { restricted, dept, proj, dateObj } = describeRow(submission);
+                    const returned = isReturnedForRequester(submission);
+                    return (
+                      <li
+                        key={`m-${submission.id}`}
+                        onClick={() => navigate(detailUrl(submission.id))}
+                        className="p-4 space-y-3 cursor-pointer transition-colors hover:bg-muted/30"
                       >
-                        {displayStatus(submission.status)}
-                      </Badge>
-                    </div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono text-primary font-bold text-sm tracking-tight">
+                              {submission.submissionNumber}
+                            </span>
+                            <div className="flex items-center gap-1.5 mt-0.5 text-xs text-foreground font-semibold">
+                              <Building2
+                                className="h-3.5 w-3.5 text-primary shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{dept}</span>
+                            </div>
+                          </div>
+                          <Badge
+                            variant="outline"
+                            className={`font-medium capitalize text-xs shrink-0 ${getStatusBadgeStyle(submission.status)}`}
+                          >
+                            {displayStatus(submission.status)}
+                          </Badge>
+                        </div>
 
-                    <p className="text-xs text-muted-foreground line-clamp-2">
-                      {proj || (restricted ? 'Restricted at this stage' : '—')}
-                    </p>
+                        <p className="text-xs text-muted-foreground line-clamp-2">
+                          {proj || (restricted ? 'Restricted at this stage' : '—')}
+                        </p>
 
-                    <div className="grid grid-cols-2 gap-2 text-xs py-1.5 border-y border-border/50 text-muted-foreground">
-                      <div className="flex items-center gap-1.5">
-                        <Calendar className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0" />
-                        <span>{dateObj.toLocaleDateString()}</span>
-                      </div>
-                      <div className="flex items-center justify-end">
-                        {submission.isLate ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold text-destructive">
-                            <AlertTriangle className="h-3 w-3" />
-                            Late SLA
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-                            <CheckCircle2 className="h-3 w-3" />
-                            On Time
-                          </span>
-                        )}
-                      </div>
-                    </div>
+                        <div className="grid grid-cols-2 gap-2 text-xs py-1.5 border-y border-border/50 text-muted-foreground">
+                          <div className="flex items-center gap-1.5 tabular-nums">
+                            <Calendar
+                              className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>{dateObj.toLocaleDateString()}</span>
+                          </div>
+                          <div className="flex items-center justify-end">
+                            <SlaChip late={submission.isLate} />
+                          </div>
+                        </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
-                        <User className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0" />
-                        <span className="truncate max-w-[150px]">
-                          {displayResponsibility(submission)}
-                        </span>
-                      </div>
-                      <div onClick={(e) => e.stopPropagation()}>
-                        <Button
-                          type="button"
-                          variant={
-                            currentUser?.role === 'department_requester' &&
-                            submission.status.toLowerCase() === 'returned'
-                              ? 'default'
-                              : 'outline'
-                          }
-                          size="sm"
-                          className="h-8 gap-1.5 px-3 text-xs font-semibold"
-                          onClick={() =>
-                            navigate(
-                              currentUser?.role === 'department_requester' &&
-                                submission.status.toLowerCase() === 'returned'
-                                ? `${detailUrl(submission.id)}&edit=true`
-                                : detailUrl(submission.id),
-                            )
-                          }
-                        >
-                          {currentUser?.role === 'department_requester' &&
-                          submission.status.toLowerCase() === 'returned' ? (
-                            <>
-                              <Pencil className="h-3 w-3" />
-                              <span>Edit</span>
-                            </>
-                          ) : (
-                            <>
-                              <span>View</span>
-                              <ArrowRight className="h-3 w-3" />
-                            </>
-                          )}
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
+                            <User
+                              className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">{displayResponsibility(submission)}</span>
+                          </div>
+                          <Button
+                            type="button"
+                            variant={returned ? 'warning' : 'outline'}
+                            size="sm"
+                            className="h-9 shrink-0 gap-1.5 px-3 text-xs font-semibold"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openSubmission(submission);
+                            }}
+                            aria-label={`${returned ? 'Edit and resubmit' : 'View'} ${submission.submissionNumber}`}
+                          >
+                            {returned ? (
+                              <>
+                                <Pencil className="h-3 w-3" aria-hidden="true" />
+                                <span>Edit</span>
+                              </>
+                            ) : (
+                              <>
+                                <span>View</span>
+                                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                              </>
+                            )}
+                          </Button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
-          )}
-        </div>
+          </>
+        )}
 
         {/* ─── Pagination Footer Bar ─── */}
-        {!loading && totalItems > 0 && (
+        {!loading && !error && totalItems > 0 && (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t border-border/60 bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
-            {/* Status Summary */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 tabular-nums">
               <span>
                 Showing <strong className="text-foreground">{startIndex + 1}</strong> to{' '}
                 <strong className="text-foreground">{endIndex}</strong> of{' '}
                 <strong className="text-foreground">{totalItems}</strong> requests
               </span>
               {isFiltered && (
-                <Badge variant="secondary" className="text-[10px]">
+                <Badge variant="secondary" className="text-xs">
                   Filtered
                 </Badge>
               )}
             </div>
 
-            {/* Pagination Controls */}
-            <div className="flex items-center gap-4">
-              {/* Rows Per Page */}
+            <nav aria-label="Pagination" className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-1.5">
-                <span>Rows:</span>
-                <select
+                <label htmlFor="tracker-page-size">Rows</label>
+                <Select
+                  id="tracker-page-size"
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value))}
-                  className="rounded border border-border bg-background px-1.5 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  className="h-8 w-auto text-xs"
                 >
                   <option value={5}>5</option>
                   <option value={10}>10</option>
                   <option value={25}>25</option>
                   <option value={50}>50</option>
-                </select>
+                </Select>
               </div>
 
-              {/* Page Buttons */}
               <div className="flex items-center gap-1">
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-7 w-7 p-0"
+                  className="h-8 w-8 p-0"
                   disabled={safeCurrentPage <= 1}
                   onClick={() => setCurrentPage(1)}
                   aria-label="First Page"
                   title="First Page"
                 >
-                  <ChevronsLeft className="h-3.5 w-3.5" />
+                  <ChevronsLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-7 w-7 p-0"
+                  className="h-8 w-8 p-0"
                   disabled={safeCurrentPage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                   aria-label="Previous Page"
                   title="Previous Page"
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
 
-                <span className="px-2 font-medium text-foreground">
-                  {safeCurrentPage} / {totalPages}
+                <span className="px-2 font-medium text-foreground tabular-nums">
+                  Page {safeCurrentPage} of {totalPages}
                 </span>
 
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-7 w-7 p-0"
+                  className="h-8 w-8 p-0"
                   disabled={safeCurrentPage >= totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                   aria-label="Next Page"
                   title="Next Page"
                 >
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-7 w-7 p-0"
+                  className="h-8 w-8 p-0"
                   disabled={safeCurrentPage >= totalPages}
                   onClick={() => setCurrentPage(totalPages)}
                   aria-label="Last Page"
                   title="Last Page"
                 >
-                  <ChevronsRight className="h-3.5 w-3.5" />
+                  <ChevronsRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
               </div>
-            </div>
+            </nav>
           </div>
         )}
       </Card>
+
+      {showLegacyArchive && (
+        <Dialog
+          open={true}
+          onOpenChange={(open) => !open && setShowLegacyArchive(false)}
+          className="max-w-3xl"
+        >
+          <DialogHeader>
+            <DialogTitle>Legacy TSRF Archive (Read-Only)</DialogTitle>
+            <DialogDescription>
+              Historical requests from the retired TSRF table. Submit all new requests through the
+              configurable TSRF form.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-96 overflow-auto rounded-lg border border-border">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-muted/50 text-muted-foreground">
+                <tr>
+                  <th className="p-2.5 font-medium">Request #</th>
+                  <th className="p-2.5 font-medium">Department</th>
+                  <th className="p-2.5 font-medium">Project</th>
+                  <th className="p-2.5 font-medium">Approval</th>
+                  <th className="p-2.5 font-medium">Trip Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {legacyRows.map((row) => (
+                  <tr key={row.id}>
+                    <td className="p-2.5 font-mono font-medium">{row.requestNumber}</td>
+                    <td className="p-2.5">{row.department}</td>
+                    <td className="p-2.5 max-w-[200px] truncate">{row.projectName}</td>
+                    <td className="p-2.5 capitalize">{row.approvalStatus.replace(/_/g, ' ')}</td>
+                    <td className="p-2.5 capitalize">{row.tripStatus.replace(/_/g, ' ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowLegacyArchive(false)}
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </Dialog>
+      )}
     </div>
+  );
+}
+
+function SlaChip({ late }: { late: boolean }) {
+  return late ? (
+    <span className="inline-flex items-center gap-1 rounded-md bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
+      <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+      Late
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-1 rounded-md bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
+      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+      On Time
+    </span>
+  );
+}
+
+function TrackerStat({
+  label,
+  value,
+  hint,
+  icon: Icon,
+  tone,
+  loading,
+}: {
+  label: string;
+  value: React.ReactNode;
+  hint: string;
+  icon: React.ComponentType<{ className?: string }>;
+  tone: Tone;
+  loading: boolean;
+}) {
+  return (
+    <Card className="border-border/70 shadow-xs">
+      <CardContent className="flex items-center justify-between gap-3 p-4">
+        <div className="min-w-0 space-y-1">
+          <p className={cn('text-xs font-medium', TONE_TEXT[tone])}>{label}</p>
+          {loading ? (
+            <Skeleton className="h-8 w-14" />
+          ) : (
+            <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">{value}</p>
+          )}
+          <p className="text-xs text-muted-foreground">{hint}</p>
+        </div>
+        <div className={cn('shrink-0 rounded-xl p-2.5', TONE_SOFT[tone])}>
+          <Icon className="h-5 w-5" aria-hidden="true" />
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 export default TSRFSubmissionTracker;

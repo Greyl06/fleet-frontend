@@ -53,6 +53,11 @@ const ProcurementPage = React.lazy(() =>
 const TsrfPage = React.lazy(() =>
   import('@/features/logistics/TsrfPage').then((m) => ({ default: m.TsrfPage })),
 );
+const TripTicketsPage = React.lazy(() =>
+  import('@/features/trip-tickets/TripTicketsPage').then((m) => ({
+    default: m.TripTicketsPage,
+  })),
+);
 const DriverQuickLogPage = React.lazy(() =>
   import('@/features/driver/DriverQuickLogPage').then((m) => ({
     default: m.DriverQuickLogPage,
@@ -220,6 +225,22 @@ function InnerApp() {
             element={
               <ProtectedRoute permission="view:tsrf">
                 <TsrfPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path={PAGE_ROUTES.trip_tickets}
+            element={
+              <ProtectedRoute permission="view:tsrf">
+                <TripTicketsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path={`${PAGE_ROUTES.trip_tickets}/:id`}
+            element={
+              <ProtectedRoute permission="view:tsrf">
+                <TripTicketsPage />
               </ProtectedRoute>
             }
           />

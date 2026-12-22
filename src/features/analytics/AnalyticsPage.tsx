@@ -6,6 +6,7 @@ import {
   AlertCircle,
   Download,
   Search,
+  SearchX,
   RotateCw,
   Gauge,
   DollarSign,
@@ -17,13 +18,23 @@ import {
   Info,
   ShieldAlert,
   ArrowUpRight,
+  X,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
+import { TONE_BAR, TONE_TEXT, type Tone } from '@/lib/tones';
+import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Pagination } from '@/components/ui/pagination';
+import { PageHeader } from '@/components/ui/page-header';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useToast } from '@/components/ui/toast';
 import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+
+type BadgeVariant = NonNullable<BadgeProps['variant']>;
 
 export interface VehicleTcoMetric {
   vehicleId: string;
@@ -88,6 +99,7 @@ export interface FleetTcoSummary {
   byDepartment: DepartmentAggregation[];
   monthlyTrend: MonthlySpendTrend[];
   outlierWatchlist: VehicleTcoMetric[];
+  unpricedMaintenanceCount?: number;
 }
 
 export interface VehicleDetailResponse {
@@ -124,6 +136,7 @@ export interface VehicleDetailResponse {
     id: string;
     pmsKm: number;
     status: string;
+    actualCost?: number | null;
     notes: string | null;
     completedAt: string | null;
   }>;
@@ -138,10 +151,186 @@ const VEHICLE_TYPE_LABELS: Record<string, string> = {
   '3pl_provider': '3PL Partner Fleet',
 };
 
+/**
+ * One source of truth for the cost-rating thresholds, as a ratio of the vehicle's cost/km to the
+ * fleet average. Mirrors the backend's evaluateCostRating (fleet-backend/src/domain/tco.ts) and
+ * drives bar colours, filter labels, KPI copy and the legend so they can never disagree.
+ */
+const ELEVATED_RATIO = 1.15;
+const OUTLIER_RATIO = 1.35;
+const pctOf = (ratio: number) => `${Math.round(ratio * 100)}%`;
+
+type CostRating = VehicleTcoMetric['costRating'];
+
+const RATING_META: Record<CostRating, { label: string; variant: BadgeVariant; tone: Tone }> = {
+  optimal: { label: 'Optimal', variant: 'success-soft', tone: 'success' },
+  elevated: { label: 'Elevated', variant: 'warning-soft', tone: 'warning' },
+  critical_outlier: { label: 'Critical outlier', variant: 'destructive-soft', tone: 'danger' },
+};
+
+/** Tone for a cost/km figure relative to the fleet average (same thresholds as the ratings). */
+function cpkTone(cpk: number, fleetAverage: number): Tone {
+  if (fleetAverage <= 0) return 'primary';
+  const ratio = cpk / fleetAverage;
+  if (ratio > OUTLIER_RATIO) return 'danger';
+  if (ratio > ELEVATED_RATIO) return 'warning';
+  return 'primary';
+}
+
+const peso = (value: number) => `₱${value.toLocaleString('en-PH')}`;
+const pesoPerKm = (value: number) => `₱${value.toFixed(2)}`;
+
+function RatingBadge({ rating, short = false }: { rating: CostRating; short?: boolean }) {
+  const meta = RATING_META[rating] ?? RATING_META.optimal;
+  return (
+    <Badge variant={meta.variant}>{short && rating === 'critical_outlier' ? 'Outlier' : meta.label}</Badge>
+  );
+}
+
+function RatingLegend() {
+  return (
+    <ul
+      aria-label="Cost rating thresholds"
+      className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground"
+    >
+      <li className="flex items-center gap-1.5">
+        <span className={cn('h-2 w-2 rounded-full', TONE_BAR.success)} aria-hidden="true" />
+        Optimal: up to {pctOf(ELEVATED_RATIO)} of fleet avg.
+      </li>
+      <li className="flex items-center gap-1.5">
+        <span className={cn('h-2 w-2 rounded-full', TONE_BAR.warning)} aria-hidden="true" />
+        Elevated: {pctOf(ELEVATED_RATIO)}–{pctOf(OUTLIER_RATIO)}
+      </li>
+      <li className="flex items-center gap-1.5">
+        <span className={cn('h-2 w-2 rounded-full', TONE_BAR.danger)} aria-hidden="true" />
+        Critical outlier: above {pctOf(OUTLIER_RATIO)}
+      </li>
+      <li className="flex items-center gap-1.5">
+        <span className="h-3 w-0.5 bg-foreground/70" aria-hidden="true" />
+        Fleet average
+      </li>
+    </ul>
+  );
+}
+
+/**
+ * Horizontal bar scaled honestly against `max` (zero draws no bar). Width animates with
+ * transform, not layout, and only when the value changes.
+ */
+function Bar({
+  value,
+  max,
+  tone = 'primary',
+  reference,
+  label,
+}: {
+  value: number;
+  max: number;
+  tone?: Tone;
+  /** Optional marker (e.g. the fleet average) on the same scale. */
+  reference?: number;
+  label: string;
+}) {
+  const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+  const refRatio =
+    reference !== undefined && max > 0 ? Math.min(1, Math.max(0, reference / max)) : null;
+  return (
+    <div
+      role="img"
+      aria-label={label}
+      className="relative h-2 w-full overflow-hidden rounded-full bg-muted"
+    >
+      <div
+        className={cn(
+          'h-full w-full origin-left rounded-full motion-safe:transition-transform motion-safe:duration-[250ms] ease-out',
+          TONE_BAR[tone],
+        )}
+        style={{ transform: `scaleX(${ratio})` }}
+      />
+      {refRatio !== null && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-0 w-0.5 bg-foreground/70"
+          style={{ left: `calc(${refRatio * 100}% - 1px)` }}
+        />
+      )}
+    </div>
+  );
+}
+
+function StatCard({
+  label,
+  icon: Icon,
+  value,
+  unit,
+  footnote,
+  tone,
+}: {
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  value: React.ReactNode;
+  unit?: string;
+  footnote: React.ReactNode;
+  tone?: Tone;
+}) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+      <div className="mb-2 flex items-center justify-between text-muted-foreground">
+        <h3 className="text-xs font-medium">{label}</h3>
+        <Icon className={cn('h-4 w-4', tone ? TONE_TEXT[tone] : 'text-muted-foreground')} aria-hidden="true" />
+      </div>
+      <p className="flex items-baseline gap-1.5">
+        <span
+          className={cn(
+            'text-3xl font-semibold tracking-tight tabular-nums',
+            tone ? TONE_TEXT[tone] : 'text-foreground',
+          )}
+        >
+          {value}
+        </span>
+        {unit && <span className="text-xs font-medium text-muted-foreground">{unit}</span>}
+      </p>
+      <div className="mt-2 text-xs text-muted-foreground">{footnote}</div>
+    </div>
+  );
+}
+
+function ChartCard({
+  title,
+  icon: Icon,
+  meta,
+  description,
+  children,
+}: {
+  title: string;
+  icon: React.ComponentType<{ className?: string }>;
+  meta: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="flex flex-col rounded-xl border border-border bg-card p-5 shadow-sm">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Icon className="h-4 w-4 text-primary" aria-hidden="true" />
+          {title}
+        </h2>
+        <span className="shrink-0 text-xs text-muted-foreground">{meta}</span>
+      </div>
+      <p className="mb-4 text-xs text-muted-foreground">{description}</p>
+      {children}
+    </section>
+  );
+}
+
+const timeFormat = new Intl.DateTimeFormat('en-PH', { hour: 'numeric', minute: '2-digit' });
+
 export function AnalyticsPage() {
+  const toast = useToast();
   const [data, setData] = useState<FleetTcoSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -159,6 +348,7 @@ export function AnalyticsPage() {
   const [drilldownVehicleId, setDrilldownVehicleId] = useState<string | null>(null);
   const [drilldownDetail, setDrilldownDetail] = useState<VehicleDetailResponse | null>(null);
   const [drilldownLoading, setDrilldownLoading] = useState(false);
+  const [drilldownError, setDrilldownError] = useState<string | null>(null);
 
   // Fetch summary
   const fetchTcoData = useCallback(async () => {
@@ -171,6 +361,7 @@ export function AnalyticsPage() {
       }
       const summary: FleetTcoSummary = await res.json();
       setData(summary);
+      setLoadedAt(new Date());
     } catch (err: unknown) {
       const e = err as Error;
       setError(e.message || 'Failed to load TCO analytics');
@@ -184,22 +375,31 @@ export function AnalyticsPage() {
   }, [fetchTcoData]);
 
   // Fetch drilldown detail when modal opens
-  const handleOpenDrilldown = useCallback(async (vehicleId: string) => {
-    setDrilldownVehicleId(vehicleId);
+  const loadDrilldown = useCallback(async (vehicleId: string) => {
     setDrilldownLoading(true);
     setDrilldownDetail(null);
+    setDrilldownError(null);
     try {
       const res = await apiFetch(`/api/analytics/vehicles/${encodeURIComponent(vehicleId)}`);
-      if (res.ok) {
-        const detail: VehicleDetailResponse = await res.json();
-        setDrilldownDetail(detail);
-      }
-    } catch {
-      // Graceful fallback
+      if (!res.ok) throw new Error(`Server returned HTTP ${res.status}`);
+      const detail: VehicleDetailResponse = await res.json();
+      setDrilldownDetail(detail);
+    } catch (err: unknown) {
+      setDrilldownError(
+        (err as Error)?.message || "Couldn't load this vehicle's maintenance records.",
+      );
     } finally {
       setDrilldownLoading(false);
     }
   }, []);
+
+  const handleOpenDrilldown = useCallback(
+    (vehicleId: string) => {
+      setDrilldownVehicleId(vehicleId);
+      void loadDrilldown(vehicleId);
+    },
+    [loadDrilldown],
+  );
 
   // Filtered & Sorted vehicle list
   const filteredMetrics = useMemo(() => {
@@ -242,9 +442,17 @@ export function AnalyticsPage() {
     return filteredMetrics.slice(start, start + pageSize);
   }, [filteredMetrics, currentPage, pageSize]);
 
-  // CSV Export handler
+  const hasFilters = searchQuery.trim() !== '' || selectedType !== 'all' || selectedRating !== 'all';
+  const clearFilters = () => {
+    setSearchQuery('');
+    setSelectedType('all');
+    setSelectedRating('all');
+    setCurrentPage(1);
+  };
+
+  // CSV export of exactly the rows the register shows (current search/filters/sort).
   const handleExportCsv = useCallback(() => {
-    if (!data?.metrics) return;
+    if (filteredMetrics.length === 0) return;
     const headers = [
       'Plate Number',
       'Model',
@@ -262,7 +470,7 @@ export function AnalyticsPage() {
       'Benchmark Comparison (%)',
     ];
 
-    const rows = data.metrics.map((m) => [
+    const rows = filteredMetrics.map((m) => [
       m.plateNumber,
       m.model,
       VEHICLE_TYPE_LABELS[m.vehicleType] || m.vehicleType,
@@ -283,70 +491,104 @@ export function AnalyticsPage() {
       `fleet_tco_report_${new Date().toISOString().slice(0, 10)}.csv`,
       toCsv([headers, ...rows]),
     );
-  }, [data]);
+    const total = data?.metrics.length ?? filteredMetrics.length;
+    toast.success(
+      filteredMetrics.length === total
+        ? `Exported ${total} ${total === 1 ? 'vehicle' : 'vehicles'} to CSV.`
+        : `Exported ${filteredMetrics.length} of ${total} vehicles (current filters) to CSV.`,
+    );
+  }, [data, filteredMetrics, toast]);
+
+  const drilldownMetric = data?.metrics.find((m) => m.vehicleId === drilldownVehicleId);
+  const drilldownPlate = drilldownDetail?.vehicle.plateNumber ?? drilldownMetric?.plateNumber;
+  const drilldownModel = drilldownDetail?.vehicle.model ?? drilldownMetric?.model;
+  const drilldownType = drilldownDetail?.vehicle.vehicleType ?? drilldownMetric?.vehicleType ?? '';
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Top Header & Export Action */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border/60 pb-5">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Fleet TCO & Maintenance Cost-per-Kilometer
-            </h1>
-            <Badge
+      <PageHeader
+        title="Fleet TCO & Maintenance Cost-per-Kilometer"
+        icon={TrendingUp}
+        badge={<Badge variant="primary-soft">Executive Analytics</Badge>}
+        description="Total cost of ownership benchmarks, repair spend by category and department, and high-cost vehicle outliers."
+        actions={
+          <>
+            <Button
               variant="outline"
-              className="text-xs bg-primary/10 text-primary border-primary/20"
+              size="sm"
+              onClick={() => void fetchTcoData()}
+              disabled={loading}
+              aria-busy={loading || undefined}
+              className="gap-2"
             >
-              Executive Analytics
-            </Badge>
-          </div>
-          <p className="text-sm text-muted-foreground mt-1">
-            Total Cost of Ownership (TCO) benchmarks, repair spend aggregations, and high-cost
-            vehicle outlier detection.
-          </p>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={fetchTcoData}
-            disabled={loading}
-            className="gap-2"
-          >
-            <RotateCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-          <Button
-            variant="default"
-            size="sm"
-            onClick={handleExportCsv}
-            disabled={!data || data.metrics.length === 0}
-            className="gap-2 shadow-sm"
-          >
-            <Download className="h-4 w-4" />
-            Export CSV
-          </Button>
-        </div>
-      </div>
+              <RotateCw className={cn('h-4 w-4', loading && 'animate-spin')} aria-hidden="true" />
+              Refresh
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={filteredMetrics.length === 0}
+              className="gap-2"
+              title={
+                hasFilters
+                  ? 'Exports the vehicles that match the current filters'
+                  : 'Exports every vehicle in the register'
+              }
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {hasFilters ? `Export CSV (${filteredMetrics.length})` : 'Export CSV'}
+            </Button>
+          </>
+        }
+      />
 
-      {/* Loading Skeleton */}
+      {/* First load */}
       {loading && !data && (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 animate-pulse">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 rounded-xl bg-card border border-border p-4" />
-          ))}
+        <div role="status" className="space-y-6">
+          <span className="sr-only">Loading fleet analytics…</span>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="space-y-3 rounded-xl border border-border bg-card p-5">
+                <Skeleton className="h-3 w-24" />
+                <Skeleton className="h-8 w-32" />
+                <Skeleton className="h-3 w-40" />
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+            {[1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-56 rounded-xl" />
+            ))}
+          </div>
         </div>
       )}
 
-      {/* Error state */}
-      {error && !data && (
-        <div className="p-4 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <AlertCircle className="h-5 w-5 shrink-0" />
-            <p className="text-sm font-medium">{error}</p>
-          </div>
-          <Button variant="outline" size="sm" onClick={fetchTcoData}>
+      {/* Failed first load */}
+      {error && !data && !loading && (
+        <EmptyState
+          tone="error"
+          icon={AlertCircle}
+          title="Couldn't load fleet analytics"
+          description={error}
+          action={
+            <Button variant="outline" size="sm" onClick={() => void fetchTcoData()}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+
+      {/* Refresh failed: keep showing the last good data, clearly marked as stale */}
+      {error && data && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
+          <span className="flex min-w-0 items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              <strong className="font-semibold">Couldn't refresh.</strong> Showing data from{' '}
+              {loadedAt ? timeFormat.format(loadedAt) : 'the last successful load'}. ({error})
+            </span>
+          </span>
+          <Button variant="outline" size="sm" onClick={() => void fetchTcoData()} loading={loading}>
             Retry
           </Button>
         </div>
@@ -354,404 +596,352 @@ export function AnalyticsPage() {
 
       {data && (
         <>
-          {/* Executive KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* KPI 1: Fleet Average CPK */}
-            <div className="rounded-xl border border-border bg-card p-5 shadow-xs relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-primary/5 rounded-bl-full pointer-events-none" />
-              <div className="flex items-center justify-between text-muted-foreground mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wider">
-                  Fleet Avg. Cost / KM
-                </span>
-                <TrendingUp className="h-4 w-4 text-primary" />
-              </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold text-foreground tracking-tight">
-                  ₱{data.fleetAverageCpk.toFixed(2)}
-                </span>
-                <span className="text-xs text-muted-foreground font-medium">/ km</span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1.5">
-                <Info className="h-3.5 w-3.5 text-primary/70 shrink-0" />
-                Aggregated across {data.totalFleetKm.toLocaleString()} recorded KM
+          {(data.unpricedMaintenanceCount ?? 0) > 0 && (
+            <div className="flex items-start gap-2.5 rounded-lg border border-info/30 bg-info/10 px-4 py-2.5 text-xs text-foreground">
+              <Info className="h-4 w-4 shrink-0 text-info mt-0.5" aria-hidden="true" />
+              <p>
+                <strong>{data.unpricedMaintenanceCount}</strong> completed repair/PMS record(s) have
+                no recorded cost yet (counted as ₱0; no estimated placeholders are added).
               </p>
             </div>
-
-            {/* KPI 2: Total Maintenance Spend */}
-            <div className="rounded-xl border border-border bg-card p-5 shadow-xs relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-bl-full pointer-events-none" />
-              <div className="flex items-center justify-between text-muted-foreground mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wider">
-                  Total Fleet Spend
-                </span>
-                <DollarSign className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-              </div>
-              <div className="flex items-baseline gap-1">
-                <span className="text-3xl font-extrabold text-foreground tracking-tight">
-                  ₱{data.totalFleetSpend.toLocaleString()}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-2">
-                Approved PRs & completed PMS overhauls
-              </p>
-            </div>
-
-            {/* KPI 3: Total Tracked Distance */}
-            <div className="rounded-xl border border-border bg-card p-5 shadow-xs relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-bl-full pointer-events-none" />
-              <div className="flex items-center justify-between text-muted-foreground mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wider">
-                  Total Tracked Distance
-                </span>
-                <Gauge className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              </div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-3xl font-extrabold text-foreground tracking-tight">
-                  {data.totalFleetKm.toLocaleString()}
-                </span>
-                <span className="text-xs text-muted-foreground font-medium">KM</span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-2">
-                {data.activeVehicles} active units / {data.totalVehicles} total registered
-              </p>
-            </div>
-
-            {/* KPI 4: Critical Outlier Alert ("Money Pits") */}
-            <div className="rounded-xl border border-border bg-card p-5 shadow-xs relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/5 rounded-bl-full pointer-events-none" />
-              <div className="flex items-center justify-between text-muted-foreground mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wider">
-                  High Cost Outliers
-                </span>
-                <ShieldAlert className="h-4 w-4 text-amber-800 dark:text-amber-400" />
-              </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold text-amber-800 dark:text-amber-400 tracking-tight">
-                  {data.criticalOutliersCount}
-                </span>
-                <span className="text-xs font-semibold text-muted-foreground">Units flagged</span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1">
-                {data.criticalOutliersCount > 0 ? (
-                  <span className="text-amber-800 dark:text-amber-400 font-medium">
-                    Exceeds 135% of fleet benchmark
+          )}
+          {/* Executive KPIs */}
+          <section aria-labelledby="analytics-kpis" className="space-y-3">
+            <h2 id="analytics-kpis" className="sr-only">
+              Key figures
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <StatCard
+                label="Fleet avg. cost / KM"
+                icon={TrendingUp}
+                value={pesoPerKm(data.fleetAverageCpk)}
+                unit="/ km"
+                footnote={
+                  <span className="flex items-center gap-1.5">
+                    <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Across <span className="tabular-nums">{data.totalFleetKm.toLocaleString()}</span>{' '}
+                      recorded KM
+                    </span>
                   </span>
-                ) : (
-                  <span className="text-emerald-700 dark:text-emerald-400 font-medium">
-                    All units within normal range
+                }
+              />
+              <StatCard
+                label="Total fleet spend"
+                icon={DollarSign}
+                value={peso(data.totalFleetSpend)}
+                footnote="Approved PRs and completed PMS"
+              />
+              <StatCard
+                label="Total tracked distance"
+                icon={Gauge}
+                value={data.totalFleetKm.toLocaleString()}
+                unit="KM"
+                footnote={
+                  <span className="tabular-nums">
+                    {data.activeVehicles} active / {data.totalVehicles} registered units
                   </span>
-                )}
-              </p>
+                }
+              />
+              <StatCard
+                label="High-cost outliers"
+                icon={ShieldAlert}
+                value={data.criticalOutliersCount}
+                unit={data.criticalOutliersCount === 1 ? 'unit flagged' : 'units flagged'}
+                tone={data.criticalOutliersCount > 0 ? 'warning' : undefined}
+                footnote={
+                  data.criticalOutliersCount > 0 ? (
+                    <span className="font-medium text-warning">
+                      Above {pctOf(OUTLIER_RATIO)} of the fleet average cost/km
+                    </span>
+                  ) : (
+                    <span className="font-medium text-success">All units within normal range</span>
+                  )
+                }
+              />
             </div>
-          </div>
+          </section>
 
-          {/* Outlier Watchlist Banner ("Fleet Money Pits") */}
+          {/* Outlier watchlist */}
           {data.outlierWatchlist.length > 0 && (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-50/50 dark:bg-amber-950/20 p-5 space-y-3 shadow-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <AlertTriangle className="h-5 w-5 text-amber-800 dark:text-amber-400 shrink-0" />
-                  <div>
-                    <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">
-                      High-Cost Vehicle Watchlist (Top Maintenance Outliers)
-                    </h3>
-                    <p className="text-xs text-amber-700 dark:text-amber-400">
-                      These vehicles generate disproportionate repair costs relative to their
-                      operating mileage. Recommended for mechanical overhaul or fleet renewal
-                      review.
+            <section
+              aria-labelledby="analytics-watchlist"
+              className="space-y-3 rounded-xl border border-warning/30 bg-warning/5 p-5"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <h2 id="analytics-watchlist" className="text-sm font-semibold text-foreground">
+                      High-cost vehicle watchlist
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      These vehicles cost more than {pctOf(OUTLIER_RATIO)} of the fleet average per
+                      kilometer. Review them for a mechanical overhaul or fleet renewal.
                     </p>
                   </div>
                 </div>
-                <Badge
-                  variant="outline"
-                  className="border-amber-500/40 text-amber-700 dark:text-amber-300"
-                >
-                  {data.outlierWatchlist.length} Monitored
+                <Badge variant="warning-soft" className="tabular-nums">
+                  {data.outlierWatchlist.length} monitored
                 </Badge>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+              <ul className="grid grid-cols-1 gap-3 pt-1 md:grid-cols-2 lg:grid-cols-3">
                 {data.outlierWatchlist.map((item) => (
-                  <div
+                  <li
                     key={item.vehicleId}
-                    className="p-3.5 rounded-lg border border-amber-500/20 bg-background/80 flex flex-col justify-between hover:border-amber-500/40 transition-colors"
+                    className="flex flex-col justify-between rounded-lg border border-warning/20 bg-background p-3.5"
                   >
                     <div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono font-bold text-sm text-foreground">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-mono text-sm font-bold text-foreground">
                           {item.plateNumber}
-                        </span>
-                        <Badge
-                          variant="destructive"
-                          className="text-[10px] uppercase font-bold tracking-wider"
-                        >
-                          ₱{item.costPerKm.toFixed(2)} / km
+                        </h3>
+                        <Badge variant="destructive-soft" className="tabular-nums">
+                          {pesoPerKm(item.costPerKm)} / km
                         </Badge>
                       </div>
-                      <p className="text-xs text-muted-foreground mt-0.5 truncate">{item.model}</p>
-                      <div className="mt-2.5 space-y-1 text-xs">
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{item.model}</p>
+                      <dl className="mt-2.5 space-y-1 text-xs">
                         <div className="flex justify-between text-muted-foreground">
-                          <span>Total Spend:</span>
-                          <span className="font-semibold text-foreground">
-                            ₱{item.totalMaintenanceSpend.toLocaleString()}
-                          </span>
+                          <dt>Total spend</dt>
+                          <dd className="font-semibold text-foreground tabular-nums">
+                            {peso(item.totalMaintenanceSpend)}
+                          </dd>
                         </div>
                         <div className="flex justify-between text-muted-foreground">
-                          <span>Recorded Odometer:</span>
-                          <span className="font-semibold text-foreground">
+                          <dt>Recorded odometer</dt>
+                          <dd className="font-semibold text-foreground tabular-nums">
                             {item.currentKm.toLocaleString()} KM
-                          </span>
+                          </dd>
                         </div>
                         <div className="flex justify-between text-muted-foreground">
-                          <span>Benchmark Gap:</span>
-                          <span className="font-bold text-amber-800 dark:text-amber-400 flex items-center">
-                            <ArrowUpRight className="h-3 w-3 inline mr-0.5" />+
+                          <dt>Benchmark gap</dt>
+                          <dd className="flex items-center font-semibold text-warning tabular-nums">
+                            <ArrowUpRight className="mr-0.5 h-3 w-3" aria-hidden="true" />+
                             {item.benchmarkComparisonPct}% vs avg
-                          </span>
+                          </dd>
                         </div>
-                      </div>
+                      </dl>
                     </div>
 
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => handleOpenDrilldown(item.vehicleId)}
-                      className="mt-3 text-xs justify-between h-8 text-primary hover:bg-primary/10"
+                      className="mt-3 h-9 justify-between text-primary hover:bg-primary/10"
+                      aria-label={`Inspect repair history for ${item.plateNumber}`}
                     >
-                      <span>Inspect Repair History</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <span>Inspect repair history</span>
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </Button>
-                  </div>
+                  </li>
                 ))}
-              </div>
-            </div>
+              </ul>
+            </section>
           )}
 
-          {/* Visual Benchmark & Distribution Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            {/* Card 1: Benchmark by Vehicle Type */}
-            <div className="rounded-xl border border-border bg-card p-5 shadow-xs flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <Truck className="h-4 w-4 text-primary" />
-                    CPK by Vehicle Category
-                  </h3>
-                  <span className="text-xs text-muted-foreground">PHP / KM</span>
-                </div>
-                <p className="text-xs text-muted-foreground mb-4">
-                  Compare operational efficiency and cost intensity across chassis types.
-                </p>
+          {/* Benchmarks and distribution */}
+          <div className="space-y-3">
+            <RatingLegend />
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+              <ChartCard
+                title="Cost/km by vehicle category"
+                icon={Truck}
+                meta="PHP / KM"
+                description="Average cost per kilometer for each chassis type, against the fleet average."
+              >
+                {(() => {
+                  const maxCpk = Math.max(
+                    ...data.byVehicleType.map((t) => t.averageCostPerKm),
+                    data.fleetAverageCpk,
+                    0,
+                  );
+                  return (
+                    <ul className="space-y-3.5">
+                      {data.byVehicleType.map((type) => {
+                        const label = VEHICLE_TYPE_LABELS[type.vehicleType] || type.vehicleType;
+                        return (
+                          <li key={type.vehicleType} className="space-y-1.5">
+                            <div className="flex justify-between gap-2 text-xs">
+                              <span className="font-medium text-foreground">{label}</span>
+                              <span className="font-semibold text-foreground tabular-nums">
+                                {pesoPerKm(type.averageCostPerKm)} / km
+                              </span>
+                            </div>
+                            <Bar
+                              value={type.averageCostPerKm}
+                              max={maxCpk}
+                              reference={data.fleetAverageCpk}
+                              tone={cpkTone(type.averageCostPerKm, data.fleetAverageCpk)}
+                              label={`${label}: ${pesoPerKm(type.averageCostPerKm)} per km; fleet average ${pesoPerKm(data.fleetAverageCpk)}`}
+                            />
+                            <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
+                              <span>
+                                {type.vehicleCount} {type.vehicleCount === 1 ? 'vehicle' : 'vehicles'}
+                              </span>
+                              <span>{peso(type.totalSpend)} spend</span>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  );
+                })()}
+              </ChartCard>
 
-                <div className="space-y-3.5">
-                  {data.byVehicleType.map((type) => {
-                    const maxCpk = Math.max(
-                      ...data.byVehicleType.map((t) => t.averageCostPerKm),
-                      data.fleetAverageCpk * 1.5,
-                      1,
-                    );
-                    const widthPct = Math.min(
-                      100,
-                      Math.max(8, (type.averageCostPerKm / maxCpk) * 100),
-                    );
-
-                    return (
-                      <div key={type.vehicleType} className="space-y-1.5">
-                        <div className="flex justify-between text-xs">
-                          <span className="font-medium text-foreground">
-                            {VEHICLE_TYPE_LABELS[type.vehicleType] || type.vehicleType}
-                          </span>
-                          <span className="font-bold text-foreground">
-                            ₱{type.averageCostPerKm.toFixed(2)} / km
-                          </span>
-                        </div>
-                        <div className="w-full bg-muted rounded-full h-2 overflow-hidden flex items-center">
-                          <div
-                            className={`h-full rounded-full transition-[width] duration-200 ease-out ${
-                              type.averageCostPerKm > data.fleetAverageCpk * 1.25
-                                ? 'bg-amber-500'
-                                : 'bg-primary'
-                            }`}
-                            style={{ width: `${widthPct}%` }}
+              <ChartCard
+                title="Monthly maintenance spend"
+                icon={Calendar}
+                meta="Last 6 months"
+                description="Approved repair PRs and routine PMS spend per month."
+              >
+                {(() => {
+                  const maxMonthSpend = Math.max(...data.monthlyTrend.map((m) => m.totalSpend), 0);
+                  return (
+                    <ul className="space-y-3">
+                      {data.monthlyTrend.map((m) => (
+                        <li key={m.monthKey} className="space-y-1">
+                          <div className="flex justify-between gap-2 text-xs">
+                            <span className="font-medium text-foreground">{m.monthLabel}</span>
+                            <span className="font-semibold text-foreground tabular-nums">
+                              {peso(m.totalSpend)}
+                            </span>
+                          </div>
+                          <Bar
+                            value={m.totalSpend}
+                            max={maxMonthSpend}
+                            label={`${m.monthLabel}: ${peso(m.totalSpend)}`}
                           />
-                        </div>
-                        <div className="flex justify-between text-[11px] text-muted-foreground">
-                          <span>{type.vehicleCount} vehicles</span>
-                          <span>₱{type.totalSpend.toLocaleString()} spend</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+                          <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
+                            <span>
+                              {m.workOrderCount} work {m.workOrderCount === 1 ? 'order' : 'orders'}
+                            </span>
+                            <span>PMS: {peso(m.pmsSpend)}</span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  );
+                })()}
+              </ChartCard>
 
-            {/* Card 2: 6-Month Maintenance Spend Trend */}
-            <div className="rounded-xl border border-border bg-card p-5 shadow-xs flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-                    Monthly Maintenance Spend Trend
-                  </h3>
-                  <span className="text-xs text-muted-foreground">Last 6 Months</span>
-                </div>
-                <p className="text-xs text-muted-foreground mb-4">
-                  Monthly breakdown of approved repair PRs and routine PMS expenditures.
-                </p>
-
-                <div className="space-y-3">
-                  {data.monthlyTrend.map((m) => {
-                    const maxMonthSpend = Math.max(
-                      ...data.monthlyTrend.map((item) => item.totalSpend),
-                      50000,
-                    );
-                    const pct = Math.min(100, Math.max(4, (m.totalSpend / maxMonthSpend) * 100));
-
-                    return (
-                      <div key={m.monthKey} className="space-y-1">
-                        <div className="flex justify-between text-xs">
-                          <span className="font-medium text-foreground">{m.monthLabel}</span>
-                          <span className="font-bold text-foreground">
-                            ₱{m.totalSpend.toLocaleString()}
-                          </span>
-                        </div>
-                        <div className="w-full bg-muted rounded-full h-2 overflow-hidden flex">
-                          <div
-                            className="h-full bg-emerald-600 rounded-full transition-[width] duration-200 ease-out"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        <div className="flex justify-between text-[11px] text-muted-foreground">
-                          <span>{m.workOrderCount} work orders</span>
-                          <span>
-                            {m.pmsSpend > 0 ? `PMS: ₱${m.pmsSpend.toLocaleString()}` : '0 PMS'}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Card 3: Department Cost Allocation */}
-            <div className="rounded-xl border border-border bg-card p-5 shadow-xs flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <Building className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                    Spend by Department
-                  </h3>
-                  <span className="text-xs text-muted-foreground">Cost Allocation</span>
-                </div>
-                <p className="text-xs text-muted-foreground mb-4">
-                  Fleet maintenance spend attributed to requesting operational business units.
-                </p>
-
-                <div className="space-y-3">
+              <ChartCard
+                title="Spend by department"
+                icon={Building}
+                meta="Share of total"
+                description="Maintenance spend attributed to each requesting business unit."
+              >
+                <ul className="space-y-3">
                   {data.byDepartment.map((dept) => {
-                    const totalAllSpend = Math.max(data.totalFleetSpend, 1);
-                    const sharePct = Math.round((dept.totalSpend / totalAllSpend) * 100);
-
+                    const totalAllSpend = Math.max(data.totalFleetSpend, 0);
+                    const sharePct =
+                      totalAllSpend > 0 ? Math.round((dept.totalSpend / totalAllSpend) * 100) : 0;
                     return (
-                      <div
+                      <li
                         key={dept.department}
-                        className="p-2.5 rounded-lg border border-border/60 bg-muted/30 space-y-1.5"
+                        className="space-y-1.5 rounded-lg border border-border/60 bg-muted/30 p-2.5"
                       >
-                        <div className="flex justify-between text-xs font-semibold">
+                        <div className="flex justify-between gap-2 text-xs font-semibold">
                           <span className="text-foreground">{dept.department}</span>
-                          <span className="text-foreground">
-                            ₱{dept.totalSpend.toLocaleString()}
+                          <span className="text-foreground tabular-nums">{peso(dept.totalSpend)}</span>
+                        </div>
+                        <Bar
+                          value={dept.totalSpend}
+                          max={totalAllSpend}
+                          label={`${dept.department}: ${sharePct}% of total spend`}
+                        />
+                        <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
+                          <span>
+                            {dept.vehicleCount} assigned {dept.vehicleCount === 1 ? 'unit' : 'units'}
                           </span>
+                          <span>{sharePct}% of total</span>
                         </div>
-                        <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
-                          <div
-                            className="h-full bg-blue-600 rounded-full"
-                            style={{ width: `${sharePct}%` }}
-                          />
-                        </div>
-                        <div className="flex justify-between text-[11px] text-muted-foreground">
-                          <span>{dept.vehicleCount} assigned units</span>
-                          <span>{sharePct}% of total budget</span>
-                        </div>
-                      </div>
+                      </li>
                     );
                   })}
-                </div>
-              </div>
+                </ul>
+              </ChartCard>
             </div>
           </div>
 
-          {/* Master Vehicle TCO Table Section */}
-          <div className="rounded-xl border border-border bg-card shadow-xs overflow-hidden">
-            {/* Header & Controls */}
-            <div className="p-5 border-b border-border/70 space-y-4">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          {/* Vehicle TCO register */}
+          <section
+            aria-labelledby="analytics-register"
+            className="overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+          >
+            <div className="space-y-4 border-b border-border/70 p-5">
+              <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
                 <div>
-                  <h3 className="text-base font-bold text-foreground">
-                    Vehicle Total Cost of Ownership Register
-                  </h3>
+                  <h2 id="analytics-register" className="text-base font-semibold text-foreground">
+                    Vehicle cost of ownership register
+                  </h2>
                   <p className="text-xs text-muted-foreground">
-                    Individual vehicle lifecycle costs, total distance driven, and
-                    cost-per-kilometer ratings.
+                    Lifecycle cost, distance driven, and cost-per-kilometer rating for each vehicle.
                   </p>
                 </div>
-                <div className="text-xs font-medium text-muted-foreground">
+                <p className="text-xs font-medium text-muted-foreground tabular-nums" aria-live="polite">
                   Showing {filteredMetrics.length} of {data.metrics.length} vehicles
-                </div>
+                </p>
               </div>
 
-              {/* Filter Toolbar */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {/* Search */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="relative">
-                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
                   <Input
+                    type="search"
+                    aria-label="Search vehicles"
                     placeholder="Search plate, model, driver..."
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
                       setCurrentPage(1);
                     }}
-                    className="pl-9 h-9 text-xs"
+                    className="h-9 pl-9 text-sm"
                   />
                 </div>
 
-                {/* Vehicle Type Filter */}
-                <select
+                <Select
+                  aria-label="Filter by vehicle type"
                   value={selectedType}
                   onChange={(e) => {
                     setSelectedType(e.target.value);
                     setCurrentPage(1);
                   }}
-                  className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="h-9 text-sm"
                 >
-                  <option value="all">All Vehicle Types</option>
+                  <option value="all">All vehicle types</option>
                   {Object.entries(VEHICLE_TYPE_LABELS).map(([k, label]) => (
                     <option key={k} value={k}>
                       {label}
                     </option>
                   ))}
-                </select>
+                </Select>
 
-                {/* Rating Filter */}
-                <select
+                <Select
+                  aria-label="Filter by cost rating"
                   value={selectedRating}
                   onChange={(e) => {
                     setSelectedRating(e.target.value);
                     setCurrentPage(1);
                   }}
-                  className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="h-9 text-sm"
                 >
-                  <option value="all">All Efficiency Ratings</option>
-                  <option value="optimal">Optimal (Within Benchmark)</option>
-                  <option value="elevated">Elevated (115% - 135%)</option>
-                  <option value="critical_outlier">Critical Outlier (&gt; 135%)</option>
-                </select>
+                  <option value="all">All cost ratings</option>
+                  <option value="optimal">Optimal (up to {pctOf(ELEVATED_RATIO)} of avg)</option>
+                  <option value="elevated">
+                    Elevated ({pctOf(ELEVATED_RATIO)}–{pctOf(OUTLIER_RATIO)} of avg)
+                  </option>
+                  <option value="critical_outlier">
+                    Critical outlier (above {pctOf(OUTLIER_RATIO)} of avg)
+                  </option>
+                </Select>
 
-                {/* Sort selector */}
-                <select
+                <Select
+                  aria-label="Sort vehicles"
                   value={sortBy}
                   onChange={(e) => {
                     setSortBy(
@@ -759,130 +949,111 @@ export function AnalyticsPage() {
                     );
                     setCurrentPage(1);
                   }}
-                  className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="h-9 text-sm"
                 >
-                  <option value="cpk_desc">Highest Cost / KM First</option>
-                  <option value="cpk_asc">Lowest Cost / KM First</option>
-                  <option value="spend_desc">Highest Total Spend First</option>
-                  <option value="km_desc">Highest Mileage First</option>
-                  <option value="plate">Plate Number (A-Z)</option>
-                </select>
+                  <option value="cpk_desc">Highest cost / KM first</option>
+                  <option value="cpk_asc">Lowest cost / KM first</option>
+                  <option value="spend_desc">Highest total spend first</option>
+                  <option value="km_desc">Highest mileage first</option>
+                  <option value="plate">Plate number (A–Z)</option>
+                </Select>
               </div>
+              {hasFilters && (
+                <Button variant="ghost" size="sm" onClick={clearFilters} className="gap-1">
+                  <X className="h-3.5 w-3.5" aria-hidden="true" /> Clear filters
+                </Button>
+              )}
             </div>
 
-            {/* Empty State */}
             {filteredMetrics.length === 0 ? (
-              <div className="p-12 text-center space-y-3">
-                <Wrench className="h-8 w-8 text-muted-foreground mx-auto opacity-50" />
-                <h4 className="text-sm font-semibold text-foreground">No vehicles match filters</h4>
-                <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                  Try clearing search terms or selecting a different vehicle category.
-                </p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSelectedType('all');
-                    setSelectedRating('all');
-                  }}
-                >
-                  Clear Filters
-                </Button>
-              </div>
+              <EmptyState
+                className="m-5"
+                icon={hasFilters ? SearchX : Wrench}
+                title={hasFilters ? 'No vehicles match these filters' : 'No vehicles in the register yet'}
+                description={
+                  hasFilters
+                    ? 'Try clearing the search or choosing a different category or rating.'
+                    : 'Vehicles appear here once they have recorded mileage or maintenance spend.'
+                }
+                action={
+                  hasFilters ? (
+                    <Button variant="outline" size="sm" onClick={clearFilters}>
+                      Clear Filters
+                    </Button>
+                  ) : undefined
+                }
+              />
             ) : (
               <>
-                {/* Desktop Table View */}
-                <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-muted/50 text-muted-foreground font-semibold uppercase tracking-wider border-b border-border text-[11px]">
+                {/* Desktop table */}
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-border bg-muted/50 text-xs font-medium text-muted-foreground">
                       <tr>
-                        <th className="py-3 px-4">Vehicle Unit</th>
-                        <th className="py-3 px-4">Type / Department</th>
-                        <th className="py-3 px-4 text-right">Current KM</th>
-                        <th className="py-3 px-4 text-right">Total Maintenance Spend</th>
-                        <th className="py-3 px-4 text-center">Work Orders / PMS</th>
-                        <th className="py-3 px-4 text-right">Cost / KM</th>
-                        <th className="py-3 px-4 text-center">Efficiency Rating</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
+                        <th scope="col" className="px-4 py-3 font-medium">Vehicle unit</th>
+                        <th scope="col" className="px-4 py-3 font-medium">Type / department</th>
+                        <th scope="col" className="px-4 py-3 text-right font-medium">Current KM</th>
+                        <th scope="col" className="px-4 py-3 text-right font-medium">Total spend</th>
+                        <th scope="col" className="px-4 py-3 text-center font-medium">Work orders / PMS</th>
+                        <th scope="col" className="px-4 py-3 text-right font-medium">Cost / KM</th>
+                        <th scope="col" className="px-4 py-3 text-center font-medium">Rating</th>
+                        <th scope="col" className="px-4 py-3 text-right font-medium">
+                          <span className="sr-only">Actions</span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
                       {paginatedMetrics.map((row) => (
-                        <tr key={row.vehicleId} className="hover:bg-muted/30 transition-colors">
-                          <td className="py-3 px-4">
-                            <div className="font-mono font-bold text-foreground">
+                        <tr key={row.vehicleId} className="transition-colors hover:bg-muted/30">
+                          <th scope="row" className="px-4 py-3 text-left font-normal">
+                            <span className="block font-mono font-bold text-foreground">
                               {row.plateNumber}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground truncate max-w-[160px]">
+                            </span>
+                            <span className="block max-w-[160px] truncate text-xs text-muted-foreground">
                               {row.model}
-                            </div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="font-medium text-foreground">
+                            </span>
+                          </th>
+                          <td className="px-4 py-3">
+                            <span className="block font-medium text-foreground">
                               {VEHICLE_TYPE_LABELS[row.vehicleType] || row.vehicleType}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground">
+                            </span>
+                            <span className="block text-xs text-muted-foreground">
                               {row.department || 'Fleet Operations'}
-                            </div>
+                            </span>
                           </td>
-                          <td className="py-3 px-4 text-right font-medium text-foreground">
+                          <td className="px-4 py-3 text-right font-medium text-foreground tabular-nums whitespace-nowrap">
                             {row.currentKm.toLocaleString()} KM
                           </td>
-                          <td className="py-3 px-4 text-right font-bold text-foreground">
-                            ₱{row.totalMaintenanceSpend.toLocaleString()}
+                          <td className="px-4 py-3 text-right font-semibold text-foreground tabular-nums whitespace-nowrap">
+                            {peso(row.totalMaintenanceSpend)}
                           </td>
-                          <td className="py-3 px-4 text-center text-muted-foreground">
+                          <td className="px-4 py-3 text-center text-muted-foreground tabular-nums whitespace-nowrap">
                             {row.workOrderCount} WOs · {row.pmsCompletedCount} PMS
                           </td>
-                          <td className="py-3 px-4 text-right">
-                            <span className="font-mono font-bold text-sm text-foreground">
-                              ₱{row.costPerKm.toFixed(2)}
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <span className="block font-mono font-bold text-foreground tabular-nums">
+                              {pesoPerKm(row.costPerKm)}
                             </span>
-                            <span className="text-[10px] text-muted-foreground block">
-                              {row.benchmarkComparisonPct > 0 ? (
-                                <span className="text-amber-800 dark:text-amber-400 font-semibold">
-                                  +{row.benchmarkComparisonPct}% vs avg
-                                </span>
-                              ) : (
-                                <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                                  {row.benchmarkComparisonPct}% vs avg
-                                </span>
+                            <span
+                              className={cn(
+                                'block text-xs font-medium tabular-nums',
+                                row.benchmarkComparisonPct > 0 ? 'text-warning' : 'text-success',
                               )}
+                            >
+                              {row.benchmarkComparisonPct > 0 ? '+' : ''}
+                              {row.benchmarkComparisonPct}% vs avg
                             </span>
                           </td>
-                          <td className="py-3 px-4 text-center">
-                            {row.costRating === 'optimal' && (
-                              <Badge
-                                variant="success"
-                                className="text-[10px] uppercase font-bold tracking-wider"
-                              >
-                                Optimal
-                              </Badge>
-                            )}
-                            {row.costRating === 'elevated' && (
-                              <Badge
-                                variant="warning"
-                                className="text-[10px] uppercase font-bold tracking-wider"
-                              >
-                                Elevated
-                              </Badge>
-                            )}
-                            {row.costRating === 'critical_outlier' && (
-                              <Badge
-                                variant="destructive"
-                                className="text-[10px] uppercase font-bold tracking-wider"
-                              >
-                                Critical Outlier
-                              </Badge>
-                            )}
+                          <td className="px-4 py-3 text-center">
+                            <RatingBadge rating={row.costRating} />
                           </td>
-                          <td className="py-3 px-4 text-right">
+                          <td className="px-4 py-3 text-right">
                             <Button
                               variant="ghost"
                               size="sm"
                               onClick={() => handleOpenDrilldown(row.vehicleId)}
-                              className="h-8 text-xs text-primary hover:bg-primary/10"
+                              className="text-primary hover:bg-primary/10"
+                              aria-label={`Inspect ${row.plateNumber}`}
                             >
                               Inspect
                             </Button>
@@ -893,82 +1064,61 @@ export function AnalyticsPage() {
                   </table>
                 </div>
 
-                {/* Mobile Touch Cards View (screens < 768px) */}
-                <div className="md:hidden divide-y divide-border">
+                {/* Mobile cards */}
+                <ul className="divide-y divide-border md:hidden">
                   {paginatedMetrics.map((row) => (
-                    <div key={row.vehicleId} className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <div className="font-mono font-bold text-sm text-foreground">
+                    <li key={row.vehicleId} className="space-y-3 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="font-mono text-sm font-bold text-foreground">
                             {row.plateNumber}
-                          </div>
-                          <div className="text-xs text-muted-foreground">{row.model}</div>
+                          </h3>
+                          <p className="truncate text-xs text-muted-foreground">{row.model}</p>
                         </div>
-                        {row.costRating === 'optimal' && (
-                          <Badge variant="success" className="text-[10px] uppercase font-bold">
-                            Optimal
-                          </Badge>
-                        )}
-                        {row.costRating === 'elevated' && (
-                          <Badge variant="warning" className="text-[10px] uppercase font-bold">
-                            Elevated
-                          </Badge>
-                        )}
-                        {row.costRating === 'critical_outlier' && (
-                          <Badge variant="destructive" className="text-[10px] uppercase font-bold">
-                            Outlier
-                          </Badge>
-                        )}
+                        <RatingBadge rating={row.costRating} short />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 text-xs bg-muted/40 p-2.5 rounded-lg">
+                      <dl className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 p-2.5 text-xs">
                         <div>
-                          <span className="text-muted-foreground block text-[11px]">Cost / KM</span>
-                          <span className="font-bold text-foreground text-sm font-mono">
-                            ₱{row.costPerKm.toFixed(2)}
-                          </span>
+                          <dt className="text-muted-foreground">Cost / KM</dt>
+                          <dd className="font-mono text-sm font-bold text-foreground tabular-nums">
+                            {pesoPerKm(row.costPerKm)}
+                          </dd>
                         </div>
                         <div>
-                          <span className="text-muted-foreground block text-[11px]">
-                            Total Spend
-                          </span>
-                          <span className="font-bold text-foreground text-sm">
-                            ₱{row.totalMaintenanceSpend.toLocaleString()}
-                          </span>
+                          <dt className="text-muted-foreground">Total spend</dt>
+                          <dd className="text-sm font-bold text-foreground tabular-nums">
+                            {peso(row.totalMaintenanceSpend)}
+                          </dd>
                         </div>
                         <div>
-                          <span className="text-muted-foreground block text-[11px]">
-                            Current KM
-                          </span>
-                          <span className="font-medium text-foreground">
+                          <dt className="text-muted-foreground">Current KM</dt>
+                          <dd className="font-medium text-foreground tabular-nums">
                             {row.currentKm.toLocaleString()} KM
-                          </span>
+                          </dd>
                         </div>
                         <div>
-                          <span className="text-muted-foreground block text-[11px]">
-                            Work Orders
-                          </span>
-                          <span className="font-medium text-foreground">
-                            {row.workOrderCount} repairs
-                          </span>
+                          <dt className="text-muted-foreground">Work orders</dt>
+                          <dd className="font-medium text-foreground tabular-nums">
+                            {row.workOrderCount} {row.workOrderCount === 1 ? 'repair' : 'repairs'}
+                          </dd>
                         </div>
-                      </div>
+                      </dl>
 
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => handleOpenDrilldown(row.vehicleId)}
-                        className="w-full text-xs h-8 justify-center gap-1.5"
+                        className="h-10 w-full justify-center gap-1.5"
                       >
-                        <span>Inspect Maintenance Timeline</span>
-                        <ChevronRight className="h-3.5 w-3.5" />
+                        <span>Inspect maintenance timeline</span>
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </Button>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
 
-                {/* Pagination Controls */}
-                <div className="p-4 border-t border-border bg-card">
+                <div className="border-t border-border bg-card p-4">
                   <Pagination
                     currentPage={currentPage}
                     totalItems={filteredMetrics.length}
@@ -983,147 +1133,182 @@ export function AnalyticsPage() {
                 </div>
               </>
             )}
-          </div>
+          </section>
         </>
       )}
 
-      {/* Drilldown Modal: Vehicle Maintenance Timeline & Cost Breakdown */}
+      {/* Drilldown: vehicle maintenance timeline and cost breakdown */}
       <Dialog
         open={Boolean(drilldownVehicleId)}
         onOpenChange={(open) => {
           if (!open) {
             setDrilldownVehicleId(null);
             setDrilldownDetail(null);
+            setDrilldownError(null);
           }
         }}
         className="max-w-2xl max-h-[85vh] overflow-y-auto"
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Wrench className="h-5 w-5 text-primary" />
+            <Wrench className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
             <span>
-              Vehicle Maintenance Lifecycle & TCO:{' '}
-              <span className="font-mono text-primary">
-                {drilldownDetail?.vehicle.plateNumber || 'Loading...'}
-              </span>
+              Maintenance history
+              {drilldownPlate && (
+                <>
+                  : <span className="font-mono text-primary">{drilldownPlate}</span>
+                </>
+              )}
             </span>
           </DialogTitle>
-          <DialogDescription>
-            {drilldownDetail?.vehicle.model} ·{' '}
-            {VEHICLE_TYPE_LABELS[drilldownDetail?.vehicle.vehicleType || ''] ||
-              drilldownDetail?.vehicle.vehicleType}
-          </DialogDescription>
+          {(drilldownModel || drilldownType) && (
+            <DialogDescription>
+              {[drilldownModel, VEHICLE_TYPE_LABELS[drilldownType] || drilldownType]
+                .filter(Boolean)
+                .join(' · ')}
+            </DialogDescription>
+          )}
         </DialogHeader>
 
         {drilldownLoading && (
-          <div className="py-12 text-center text-sm text-muted-foreground">
-            Loading vehicle expenditure records...
+          <div role="status" className="space-y-4">
+            <span className="sr-only">Loading vehicle expenditure records…</span>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[1, 2, 3, 4].map((i) => (
+                <Skeleton key={i} className="h-12" />
+              ))}
+            </div>
+            <Skeleton className="h-24" />
+            <Skeleton className="h-16" />
           </div>
+        )}
+
+        {drilldownError && !drilldownLoading && (
+          <EmptyState
+            tone="error"
+            icon={AlertCircle}
+            title="Couldn't load this vehicle's records"
+            description={drilldownError}
+            action={
+              drilldownVehicleId ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadDrilldown(drilldownVehicleId)}
+                >
+                  Retry
+                </Button>
+              ) : undefined
+            }
+          />
         )}
 
         {drilldownDetail && (
           <div className="space-y-5 pt-2">
-            {/* Summary KPIs */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-muted/40 p-3.5 rounded-xl border border-border">
+            <dl className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/40 p-3.5 sm:grid-cols-4">
               <div>
-                <span className="text-[11px] text-muted-foreground block">Current KM</span>
-                <span className="text-base font-bold text-foreground">
+                <dt className="text-xs text-muted-foreground">Current KM</dt>
+                <dd className="text-base font-bold text-foreground tabular-nums">
                   {drilldownDetail.costSummary.currentKm.toLocaleString()} KM
-                </span>
+                </dd>
               </div>
               <div>
-                <span className="text-[11px] text-muted-foreground block">Cost / KM</span>
-                <span className="text-base font-bold text-foreground font-mono">
-                  ₱{drilldownDetail.costSummary.costPerKm.toFixed(2)}
-                </span>
+                <dt className="text-xs text-muted-foreground">Cost / KM</dt>
+                <dd className="font-mono text-base font-bold text-foreground tabular-nums">
+                  {pesoPerKm(drilldownDetail.costSummary.costPerKm)}
+                </dd>
               </div>
               <div>
-                <span className="text-[11px] text-muted-foreground block">Total Spend</span>
-                <span className="text-base font-bold text-foreground">
-                  ₱{drilldownDetail.costSummary.totalMaintenanceSpend.toLocaleString()}
-                </span>
+                <dt className="text-xs text-muted-foreground">Total spend</dt>
+                <dd className="text-base font-bold text-foreground tabular-nums">
+                  {peso(drilldownDetail.costSummary.totalMaintenanceSpend)}
+                </dd>
               </div>
               <div>
-                <span className="text-[11px] text-muted-foreground block">Repairs / PMS</span>
-                <span className="text-base font-bold text-foreground">
+                <dt className="text-xs text-muted-foreground">Repairs / PMS</dt>
+                <dd className="text-base font-bold text-foreground tabular-nums">
                   {drilldownDetail.costSummary.workOrderCount} /{' '}
                   {drilldownDetail.costSummary.completedPmsCount}
-                </span>
+                </dd>
               </div>
-            </div>
+            </dl>
 
-            {/* Work Orders List */}
-            <div className="space-y-2.5">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                <span>Repair Work Orders ({drilldownDetail.workOrders.length})</span>
+            <section className="space-y-2.5">
+              <h3 className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+                <span>Repair work orders ({drilldownDetail.workOrders.length})</span>
                 <span>Amount (PHP)</span>
-              </h4>
+              </h3>
               {drilldownDetail.workOrders.length === 0 ? (
-                <p className="text-xs text-muted-foreground py-2 italic">
+                <p className="py-2 text-xs text-muted-foreground">
                   No repair work orders recorded for this unit.
                 </p>
               ) : (
-                <div className="divide-y divide-border border border-border rounded-lg overflow-hidden bg-card text-xs">
+                <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card text-xs">
                   {drilldownDetail.workOrders.map((wo) => (
-                    <div key={wo.id} className="p-3 flex items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
+                    <li key={wo.id} className="flex items-start justify-between gap-3 p-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono font-bold">{wo.workOrderNumber}</span>
-                          <Badge variant="outline" className="text-[10px] uppercase">
-                            {wo.status}
+                          <Badge variant="outline" className="capitalize">
+                            {wo.status.replace(/_/g, ' ')}
                           </Badge>
                           {wo.prNumber && (
-                            <span className="text-[11px] text-muted-foreground">
-                              Linked: {wo.prNumber} ({wo.prStatus})
+                            <span className="text-xs text-muted-foreground">
+                              Linked: {wo.prNumber}
+                              {wo.prStatus ? ` (${wo.prStatus})` : ''}
                             </span>
                           )}
                         </div>
                         <p className="text-muted-foreground">{wo.description}</p>
                       </div>
-                      <span className="font-bold text-foreground text-sm font-mono shrink-0">
-                        ₱{wo.cost.toLocaleString()}
+                      <span className="shrink-0 font-mono text-sm font-semibold text-foreground tabular-nums">
+                        {peso(wo.cost)}
                       </span>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
+            </section>
 
-            {/* PMS History */}
-            <div className="space-y-2.5">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Preventive Maintenance (PMS) History ({drilldownDetail.pmsHistory.length})
-              </h4>
+            <section className="space-y-2.5">
+              <h3 className="text-xs font-semibold text-muted-foreground">
+                Preventive maintenance (PMS) history ({drilldownDetail.pmsHistory.length})
+              </h3>
               {drilldownDetail.pmsHistory.length === 0 ? (
-                <p className="text-xs text-muted-foreground py-2 italic">
-                  No PMS intervals recorded yet.
-                </p>
+                <p className="py-2 text-xs text-muted-foreground">No PMS intervals recorded yet.</p>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <ul className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
                   {drilldownDetail.pmsHistory.map((pms) => (
-                    <div
+                    <li
                       key={pms.id}
-                      className="p-2.5 rounded-lg border border-border bg-muted/20 flex items-center justify-between"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 p-2.5"
                     >
-                      <div>
-                        <span className="font-bold text-foreground">
+                      <div className="min-w-0">
+                        <span className="font-semibold text-foreground tabular-nums">
                           {pms.pmsKm.toLocaleString()} KM
                         </span>
-                        <span className="text-[11px] text-muted-foreground block truncate max-w-[180px]">
+                        <span className="block max-w-[180px] truncate text-xs text-muted-foreground">
                           {pms.notes || 'Routine 5,000 KM service'}
                         </span>
                       </div>
-                      <Badge
-                        variant={pms.status === 'completed' ? 'success' : 'outline'}
-                        className="text-[10px] uppercase"
-                      >
-                        {pms.status}
-                      </Badge>
-                    </div>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <Badge
+                          variant={pms.status === 'completed' ? 'success-soft' : 'outline'}
+                          className="capitalize"
+                        >
+                          {pms.status}
+                        </Badge>
+                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {pms.actualCost != null && pms.actualCost > 0
+                            ? peso(pms.actualCost)
+                            : 'Not recorded'}
+                        </span>
+                      </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
+            </section>
           </div>
         )}
       </Dialog>
